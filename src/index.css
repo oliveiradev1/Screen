@@ -1034,3 +1034,49 @@ button {
 .thumb:hover {
   border-color: var(--muted);
 }
+
+
+/* botão quando o navegador barra vídeo com som sem clique */
+.playback-blocked {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+}
+
+@media (max-width: 620px) {
+  .player-bar {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .player-bar .hud {
+    display: none;
+  }
+
+  .live-badge {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .volume input[type='range'] {
+    display: none;
+  }
+
+  .thumb-row {
+    left: 12px;
+    bottom: 56px;
+    max-width: calc(100% - 24px);
+  }
+
+  .thumb {
+    width: min(42vw, 168px);
+  }
+
+  .local-preview {
+    right: 12px;
+  }
+}

@@ -39,10 +39,16 @@ export function Room({ code, nick, mode, onLeave }: Props) {
   const [copied, setCopied] = useState<'link' | 'code' | null>(null)
   const [spotlightId, setSpotlightId] = useState<string | null>(null)
   const [railWidth, setRailWidth] = useState(() => {
-    const saved = Number(localStorage.getItem('screen:rail-width'))
+    let saved = 0
+    try {
+      saved = Number(localStorage.getItem('screen:rail-width'))
+    } catch {
+      saved = 0
+    }
     return saved >= 220 && saved <= 520 ? saved : 320
   })
   const [railCollapsed, setRailCollapsed] = useState(false)
+  const [playbackBlocked, setPlaybackBlocked] = useState(false)
 
   function startRailDrag(event: React.PointerEvent) {
     if (railCollapsed) return
@@ -50,7 +56,11 @@ export function Room({ code, nick, mode, onLeave }: Props) {
     const move = (e: PointerEvent) => {
       const width = Math.min(520, Math.max(220, window.innerWidth - e.clientX))
       setRailWidth(width)
-      localStorage.setItem('screen:rail-width', String(width))
+      try {
+        localStorage.setItem('screen:rail-width', String(width))
+      } catch {
+        /* largura do painel é preferência, não pode travar a sala */
+      }
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
@@ -69,9 +79,14 @@ export function Room({ code, nick, mode, onLeave }: Props) {
 
   useEffect(() => {
     const video = remoteVideoRef.current
-    if (video && spotlightStream && video.srcObject !== spotlightStream) {
-      video.srcObject = spotlightStream
-    }
+    if (!video || !spotlightStream) return
+    if (video.srcObject !== spotlightStream) video.srcObject = spotlightStream
+    /* navegador pode barrar vídeo com som sem clique: tenta tocar e,
+       se barrar, mostra botão em vez de tela preta silenciosa */
+    video
+      .play()
+      .then(() => setPlaybackBlocked(false))
+      .catch(() => setPlaybackBlocked(true))
   }, [spotlightStream])
 
   useEffect(() => {
@@ -102,7 +117,27 @@ export function Room({ code, nick, mode, onLeave }: Props) {
   }
 
   function fullscreen() {
-    void stageRef.current?.requestFullscreen?.().catch(() => undefined)
+    const stage = stageRef.current
+    if (stage?.requestFullscreen) {
+      void stage.requestFullscreen().catch(() => undefined)
+      return
+    }
+    /* Safari do iPhone só amplia o próprio vídeo */
+    const video = remoteVideoRef.current as
+      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+      | null
+    video?.webkitEnterFullscreen?.()
+  }
+
+  function playWithSound() {
+    const video = remoteVideoRef.current
+    if (!video) return
+    setMuted(false)
+    video.muted = false
+    video
+      .play()
+      .then(() => setPlaybackBlocked(false))
+      .catch(() => setPlaybackBlocked(true))
   }
 
   if (room.phase !== 'ready') {
@@ -178,12 +213,25 @@ export function Room({ code, nick, mode, onLeave }: Props) {
           <span className="corner br" />
 
           {showingRemote ? (
-            <video
-              ref={remoteVideoRef}
-              className="main-video"
-              autoPlay
-              playsInline
-            />
+            <>
+              <video
+                ref={remoteVideoRef}
+                className="main-video"
+                autoPlay
+                playsInline
+                onPlay={() => setPlaybackBlocked(false)}
+              />
+              {playbackBlocked && (
+                <button
+                  type="button"
+                  className="btn playback-blocked"
+                  onClick={playWithSound}
+                >
+                  <Volume2 size={18} aria-hidden />
+                  Toque para assistir com som
+                </button>
+              )}
+            </>
           ) : (
             <div className="stage-empty">
               <span className="hud">
@@ -213,9 +261,10 @@ export function Room({ code, nick, mode, onLeave }: Props) {
                     type="button"
                     className="btn"
                     onClick={() => void room.startShare()}
+                    disabled={room.startingShare}
                   >
                     <MonitorUp size={18} aria-hidden />
-                    Transmitir minha tela
+                    {room.startingShare ? 'Abrindo o seletor…' : 'Transmitir minha tela'}
                   </button>
                 )}
                 {room.peers.length === 0 && (
@@ -433,9 +482,10 @@ export function Room({ code, nick, mode, onLeave }: Props) {
                 className="btn wide"
                 style={{ marginTop: 0 }}
                 onClick={() => void room.startShare()}
+                disabled={room.startingShare}
               >
                 <MonitorUp size={17} aria-hidden />
-                Transmitir minha tela
+                {room.startingShare ? 'Abrindo o seletor…' : 'Transmitir minha tela'}
               </button>
             )}
           </section>

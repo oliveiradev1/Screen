@@ -9,13 +9,20 @@ import {
 
 interface Props {
   initialCode: string
+  initialError?: string | null
   onEnter: (code: string, nick: string, mode: 'create' | 'join') => void
 }
 
-export function Home({ initialCode, onEnter }: Props) {
-  const [nick, setNick] = useState(() => localStorage.getItem('screen:nick') ?? '')
+export function Home({ initialCode, initialError, onEnter }: Props) {
+  const [nick, setNick] = useState(() => {
+    try {
+      return localStorage.getItem('screen:nick') ?? ''
+    } catch {
+      return ''
+    }
+  })
   const [code, setCode] = useState(initialCode)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initialError ?? null)
 
   const cleanNick = nick.trim().slice(0, 24)
 
@@ -24,7 +31,11 @@ export function Home({ initialCode, onEnter }: Props) {
       setError('Escolha um nick primeiro. Pode ser qualquer um, ele só aparece na sala.')
       return false
     }
-    localStorage.setItem('screen:nick', cleanNick)
+    try {
+      localStorage.setItem('screen:nick', cleanNick)
+    } catch {
+      /* nick salvo é conveniência; sem armazenamento a sala abre igual */
+    }
     return true
   }
 

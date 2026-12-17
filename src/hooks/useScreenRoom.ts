@@ -45,6 +45,7 @@ interface PeerConnection {
   ignoreOffer: boolean
   pendingIce: RTCIceCandidateInit[]
   restartTimer: number | null
+  restartAttempts: number
 }
 
 const EMPTY_STATS: StreamStats = {
@@ -67,6 +68,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
   const [localHasAudio, setLocalHasAudio] = useState(false)
   const [quality, setQualityState] = useState<QualityId>('1080p')
   const [notice, setNotice] = useState<string | null>(null)
+  const [startingShare, setStartingShare] = useState(false)
   const [stats, setStats] = useState<StreamStats>(EMPTY_STATS)
 
   const myId = useRef(crypto.randomUUID())
@@ -78,6 +80,8 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
   const qualityRef = useRef<QualityId>('1080p')
   const iceServersRef = useRef<RTCIceServer[]>(stunServers())
   const statsPrevRef = useRef<{ bytes: number; at: number } | null>(null)
+  const startingShareRef = useRef(false)
+  const phaseRef = useRef<Phase>('joining')
 
   const syncPeers = useCallback(() => {
     setPeers([...peersRef.current.values()])
@@ -99,11 +103,23 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
   )
 
   const sendSignal = useCallback((signal: Signal) => {
-    void channelRef.current?.send({
-      type: 'broadcast',
-      event: 'signal',
-      payload: signal,
-    })
+    const channel = channelRef.current
+    if (!channel) return
+    void (async () => {
+      const send = () =>
+        channel.send({ type: 'broadcast', event: 'signal', payload: signal })
+      try {
+        const status = await send()
+        /* queda curta do Realtime não pode engolir oferta/resposta:
+           tenta uma vez de novo; duplicata é ignorada na recepção */
+        if (status !== 'ok' && signal.type !== 'bye') {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500))
+          if (channelRef.current === channel) await send()
+        }
+      } catch {
+        /* a reconexão do canal ressincroniza estado e trilhas */
+      }
+    })()
   }, [])
 
   const sendStreamState = useCallback(() => {
@@ -213,6 +229,64 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     [sendSignal],
   )
 
+  const refreshIceServers = useCallback(async () => {
+    const servers = await Promise.race([
+      fetchIceServers(code),
+      new Promise<RTCIceServer[]>((resolve) =>
+        window.setTimeout(() => resolve(stunServers()), 5000),
+      ),
+    ])
+    iceServersRef.current = servers
+    return servers
+  }, [code])
+
+  const scheduleRestart = useCallback(
+    function schedule(peerId: string, conn: PeerConnection, delay: number) {
+      if (conn.restartTimer) return
+      if (conn.restartAttempts >= 3) {
+        setNotice(
+          'Não consegui restabelecer a conexão com alguém da sala. Confira a internet dos dois lados, tente sair do Wi-Fi para os dados móveis ou saia e entre na sala de novo.',
+        )
+        return
+      }
+      conn.restartTimer = window.setTimeout(() => {
+        conn.restartTimer = null
+        void (async () => {
+          if (connsRef.current.get(peerId) !== conn) return
+          const state = conn.pc.connectionState
+          if (state !== 'disconnected' && state !== 'failed') return
+          conn.restartAttempts += 1
+          try {
+            /* credencial de relay vence; busca nova antes de reiniciar */
+            const servers = await refreshIceServers()
+            conn.pc.setConfiguration({
+              iceServers: servers,
+              bundlePolicy: 'max-bundle',
+            })
+          } catch {
+            /* segue com os servidores que já estavam na conexão */
+          }
+          try {
+            conn.pc.restartIce()
+          } catch {
+            /* navegador sem restartIce: a negociação abaixo tenta igual */
+          }
+          await negotiate(peerId)
+          window.setTimeout(() => {
+            const next = conn.pc.connectionState
+            if (
+              connsRef.current.get(peerId) === conn &&
+              (next === 'disconnected' || next === 'failed')
+            ) {
+              schedule(peerId, conn, 6000)
+            }
+          }, 8000)
+        })()
+      }, delay)
+    },
+    [negotiate, refreshIceServers],
+  )
+
   const closePeer = useCallback(
     (peerId: string) => {
       const conn = connsRef.current.get(peerId)
@@ -249,6 +323,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
         ignoreOffer: false,
         pendingIce: [],
         restartTimer: null,
+        restartAttempts: 0,
       }
       connsRef.current.set(peerId, conn)
       refreshConnection()
@@ -265,6 +340,17 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       }
       pc.onnegotiationneeded = () => void negotiate(peerId)
       pc.ontrack = (event) => {
+        event.track.onended = () => {
+          setRemoteStreams((streams) => {
+            const stream = streams[peerId]
+            if (!stream) return streams
+            stream.removeTrack(event.track)
+            if (stream.getTracks().length > 0) return { ...streams }
+            const next = { ...streams }
+            delete next[peerId]
+            return next
+          })
+        }
         setRemoteStreams((streams) => {
           const stream = streams[peerId] ?? new MediaStream()
           if (!stream.getTracks().includes(event.track)) stream.addTrack(event.track)
@@ -275,29 +361,19 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
         refreshConnection()
         const state = pc.connectionState
         if (state === 'connected') {
+          conn.restartAttempts = 0
           setNotice((n) => (n?.startsWith('Conexão') ? null : n))
         } else if (state === 'disconnected') {
           setNotice('Conexão instável com alguém da sala. Tentando reconectar.')
-          if (conn.restartTimer) window.clearTimeout(conn.restartTimer)
-          conn.restartTimer = window.setTimeout(() => {
-            if (connsRef.current.get(peerId) === conn && pc.connectionState === 'disconnected') {
-              try {
-                pc.restartIce()
-              } catch {
-                /* navegador sem restartIce */
-              }
-              void negotiate(peerId)
-            }
-          }, 4000)
+          scheduleRestart(peerId, conn, 4000)
         } else if (state === 'failed') {
-          setNotice(
-            'A conexão com alguém da sala falhou. Uma das redes provavelmente bloqueia a ligação direta e o relay não deu conta. Tente de novo ou troque de rede (sair do Wi-Fi para os dados móveis, por exemplo).',
-          )
+          setNotice('A conexão com alguém da sala caiu. Tentando restabelecer.')
+          scheduleRestart(peerId, conn, 1000)
         }
       }
       return conn
     },
-    [negotiate, refreshConnection, sendSignal],
+    [negotiate, refreshConnection, scheduleRestart, sendSignal],
   )
 
   const attachLocalTracks = useCallback(
@@ -305,7 +381,9 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       const stream = localStreamRef.current
       if (!stream) return
       const peerIds = onlyPeerId ? [onlyPeerId] : [...peersRef.current.keys()]
+      let failed = false
       for (const peerId of peerIds) {
+        try {
         const conn = ensureConnection(peerId)
         const pc = conn.pc
         for (const kind of ['video', 'audio'] as const) {
@@ -325,6 +403,14 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
         }
         preferCodecs(pc)
         await negotiate(peerId)
+        } catch {
+          failed = true
+        }
+      }
+      if (failed) {
+        setNotice(
+          'Sua tela está capturada, mas não consegui ligar a transmissão para todo mundo. Confira a conexão e tente parar e transmitir de novo.',
+        )
       }
       await applySenderParams()
     },
@@ -359,14 +445,15 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
          mas só o destinatário processa */
       if (signal.to !== myId.current) return
       if (signal.type === 'ice') {
-        const conn = connsRef.current.get(signal.from)
-        if (conn?.pc.remoteDescription) {
+        /* candidato pode chegar antes da oferta: cria a conexão e guarda */
+        const conn = ensureConnection(signal.from)
+        if (conn.pc.remoteDescription) {
           try {
             await conn.pc.addIceCandidate(signal.candidate)
           } catch {
             /* candidato de uma negociação já substituída */
           }
-        } else if (conn) {
+        } else {
           conn.pendingIce.push(signal.candidate)
         }
         return
@@ -376,6 +463,15 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       const pc = conn.pc
       const polite = myId.current < signal.from
       try {
+        if (
+          signal.type === 'offer' &&
+          pc.signalingState === 'stable' &&
+          pc.remoteDescription?.type === 'offer' &&
+          pc.remoteDescription.sdp === signal.description.sdp
+        ) {
+          return
+        }
+        if (signal.type === 'answer' && pc.signalingState === 'stable') return
         if (signal.type === 'offer') {
           const collision = conn.makingOffer || pc.signalingState !== 'stable'
           conn.ignoreOffer = !polite && collision
@@ -450,6 +546,10 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
   }, [sendStreamState, trackPresence])
 
   const startShare = useCallback(async () => {
+    if (startingShareRef.current || localLiveRef.current) return
+    startingShareRef.current = true
+    setStartingShare(true)
+    try {
     setNotice(null)
     if (!navigator.mediaDevices?.getDisplayMedia) {
       setNotice(
@@ -480,9 +580,17 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       } as DisplayMediaStreamOptions)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
-        setNotice('Compartilhamento cancelado. Nada foi transmitido.')
+        setNotice(
+          'Compartilhamento cancelado ou negado. Nada foi transmitido. Para tentar de novo, aperte Transmitir e escolha uma aba, janela ou a tela inteira.',
+        )
+      } else if (err instanceof DOMException && err.name === 'NotReadableError') {
+        setNotice(
+          'O navegador não conseguiu ler a tela escolhida. Feche programas de captura abertos e tente compartilhar uma aba.',
+        )
       } else {
-        setNotice('Não foi possível capturar a tela neste navegador.')
+        setNotice(
+          'Não foi possível capturar a tela neste navegador. Tente no Chrome ou Edge do computador.',
+        )
       }
       return
     }
@@ -506,6 +614,10 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     sendStreamState()
     trackPresence()
     await attachLocalTracks()
+    } finally {
+      startingShareRef.current = false
+      setStartingShare(false)
+    }
   }, [attachLocalTracks, sendStreamState, stopShare, trackPresence])
 
   const setQuality = useCallback(
@@ -527,6 +639,10 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     },
     [applySenderParams],
   )
+
+  useEffect(() => {
+    phaseRef.current = phase
+  }, [phase])
 
   /* estatísticas reais: da primeira transmissão remota ao vivo, ou da
      minha transmissão quando ninguém mais está ao vivo */
@@ -590,22 +706,58 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
   useEffect(() => {
     let cancelled = false
     let heartbeat: number | null = null
+    let heartbeatBusy = false
+    let subscribedOnce = false
+    let releaseRoomLock: () => void = () => undefined
+    const joiningTimer = window.setTimeout(() => {
+      if (!cancelled && phaseRef.current === 'joining') {
+        setPhase('error')
+        setError(
+          'A sala demorou demais para abrir. Confira sua internet e recarregue a página. Se continuar, peça um link novo para quem criou a sala.',
+        )
+      }
+    }, 25_000)
     const myPeerId = myId.current
     const conns = connsRef.current
     const supabase = getSupabase()
 
     async function init() {
+      /* mesma sala em duas abas conta a pessoa duas vezes e sair de uma
+         derruba a outra; a segunda aba espera a primeira fechar */
+      if (navigator.locks?.request) {
+        let acquired = true
+        await new Promise<void>((resolveAcquired) => {
+          void navigator.locks
+            .request(`screen-room:${code}`, { ifAvailable: true }, async (lock) => {
+              acquired = Boolean(lock)
+              resolveAcquired()
+              if (lock) {
+                await new Promise<void>((resolveHold) => {
+                  releaseRoomLock = resolveHold
+                })
+              }
+            })
+            .catch(() => resolveAcquired())
+        })
+        if (!acquired) {
+          if (!cancelled) {
+            setPhase('error')
+            setError(
+              'Esta sala já está aberta em outra aba deste navegador. Volte para aquela aba ou feche ela e recarregue esta página.',
+            )
+          }
+          return
+        }
+        if (cancelled) return
+      }
       const { data: sessionData } = await supabase.auth.getSession()
       if (!sessionData.session) {
         const { error: authError } = await supabase.auth.signInAnonymously()
         if (authError) {
           if (!cancelled) {
             setPhase('error')
-            const msg = authError.message.toLowerCase()
             setError(
-              msg.includes('anonymous') || msg.includes('disabled')
-                ? 'O login anônimo do Supabase está desligado. Ative em Authentication > Sign In / Providers > Anonymous sign-ins e recarregue.'
-                : 'Não foi possível autenticar no Supabase. Confira a URL e a publishable key nas variáveis de ambiente.',
+              'Não consegui preparar sua entrada na sala. Confira sua internet e recarregue a página.',
             )
           }
           return
@@ -621,7 +773,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       if (rpcError) {
         setPhase('error')
         setError(
-          'Não foi possível falar com o Supabase. Confira se o SQL de supabase/setup.sql foi executado no projeto.',
+          'Não consegui falar com o serviço da sala. Confira sua internet, recarregue a página e tente de novo.',
         )
         return
       }
@@ -641,12 +793,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
 
       /* credenciais de relay antes de qualquer negociação, com teto
          de espera para não travar a entrada na sala */
-      iceServersRef.current = await Promise.race([
-        fetchIceServers(code),
-        new Promise<RTCIceServer[]>((resolve) =>
-          window.setTimeout(() => resolve(stunServers()), 5000),
-        ),
-      ])
+      await refreshIceServers()
       if (cancelled) return
 
       const channel = supabase.channel(`screen:${code}`, {
@@ -693,18 +840,65 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       channel.subscribe((subscribeStatus) => {
         if (cancelled) return
         if (subscribeStatus === 'SUBSCRIBED') {
+          const reconnected = subscribedOnce
+          subscribedOnce = true
           setPhase('ready')
           trackPresence()
-        } else if (subscribeStatus === 'CHANNEL_ERROR' || subscribeStatus === 'TIMED_OUT') {
-          setPhase('error')
-          setError(
-            'O canal privado da sala foi recusado. Confira as políticas RLS do setup.sql e se o Realtime está ativo no projeto Supabase.',
-          )
+          if (reconnected) {
+            setNotice('Conexão com a sala restabelecida.')
+            sendSignal({
+              type: 'hello',
+              from: myId.current,
+              nick,
+              live: localLiveRef.current,
+            })
+            sendStreamState()
+            if (localLiveRef.current) void attachLocalTracks()
+          }
+        } else if (
+          subscribeStatus === 'CHANNEL_ERROR' ||
+          subscribeStatus === 'TIMED_OUT' ||
+          subscribeStatus === 'CLOSED'
+        ) {
+          if (subscribedOnce) {
+            /* queda transitória: o cliente tenta reconectar sozinho,
+               não expulsa a pessoa da sala por isso */
+            setNotice('Conexão com a sala caiu. Tentando reconectar.')
+          } else {
+            setPhase('error')
+            setError(
+              'Não consegui abrir o canal da sala. Confira sua internet e recarregue a página. Se o link for antigo, peça um novo.',
+            )
+          }
         }
       })
 
       heartbeat = window.setInterval(() => {
-        void supabase.rpc('heartbeat_room', { p_code: code })
+        if (heartbeatBusy) return
+        heartbeatBusy = true
+        /* entrar de novo em vez de só heartbeat: se a rede caiu por mais
+           de 45s e o registro de membro foi limpo, isto recoloca a
+           pessoa na sala em vez de deixá-la falando sozinha */
+        void supabase
+          .rpc(rpc, { p_code: code, p_nick: nick })
+          .then(({ data: status, error: heartbeatError }) => {
+            if (cancelled) return
+            if (heartbeatError) {
+              setNotice('Conexão com a sala instável. Tentando manter você dentro.')
+            } else if (status === 'full') {
+              setPhase('full')
+            } else if (status === 'not_found') {
+              setPhase('not-found')
+            }
+          })
+          .then(
+            () => {
+              heartbeatBusy = false
+            },
+            () => {
+              heartbeatBusy = false
+            },
+          )
       }, 20_000)
     }
 
@@ -712,6 +906,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
 
     return () => {
       cancelled = true
+      window.clearTimeout(joiningTimer)
       if (heartbeat) window.clearInterval(heartbeat)
       sendSignal({ type: 'bye', from: myPeerId })
       localStreamRef.current?.getTracks().forEach((t) => t.stop())
@@ -722,6 +917,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       channelRef.current = null
       if (channel) void supabase.removeChannel(channel)
       void supabase.rpc('leave_room', { p_code: code })
+      releaseRoomLock()
     }
     // handleSignal e amigos são estáveis o bastante para a vida da sala;
     // reexecutar este efeito derrubaria as conexões.
@@ -742,6 +938,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     notice,
     setNotice,
     stats,
+    startingShare,
     startShare,
     stopShare,
   }

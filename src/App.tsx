@@ -17,13 +17,46 @@ function codeFromPath(): string {
   return isValidRoomCode(code) ? code : ''
 }
 
+function sessionGet(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function sessionSet(key: string, value: string) {
+  try {
+    sessionStorage.setItem(key, value)
+  } catch {
+    /* sem armazenamento, atualizar a página pede o nick de novo */
+  }
+}
+
+function sessionRemove(key: string) {
+  try {
+    sessionStorage.removeItem(key)
+  } catch {
+    /* idem */
+  }
+}
+
 function restoredSession(): Session | null {
   const code = codeFromPath()
   if (!code) return null
-  const nick = sessionStorage.getItem(`screen:joined:${code}`)
+  const nick = sessionGet(`screen:joined:${code}`)
   if (!nick) return null
-  const mode = sessionStorage.getItem(`screen:mode:${code}`) === 'create' ? 'create' : 'join'
+  const mode = sessionGet(`screen:mode:${code}`) === 'create' ? 'create' : 'join'
   return { code, nick, mode }
+}
+
+function invalidLinkError(): string | null {
+  const match = window.location.pathname.match(/^\/s\/([^/]+)/)
+  if (!match) return null
+  const code = normalizeRoomCode(decodeURIComponent(match[1]))
+  return isValidRoomCode(code)
+    ? null
+    : 'Esse link não tem o formato de uma sala do Screen. Ele pode ter sido copiado incompleto. Peça o link de novo ou cole o código abaixo.'
 }
 
 function BrandMark() {
@@ -43,22 +76,24 @@ function BrandMark() {
 export default function App() {
   const [session, setSession] = useState<Session | null>(restoredSession)
   const [initialCode, setInitialCode] = useState(codeFromPath)
+  const [initialError, setInitialError] = useState(invalidLinkError)
   const [about, setAbout] = useState(() => window.location.pathname === '/sobre')
 
   const enter = useCallback((code: string, nick: string, mode: 'create' | 'join') => {
-    sessionStorage.setItem(`screen:joined:${code}`, nick)
-    sessionStorage.setItem(`screen:mode:${code}`, mode)
+    sessionSet(`screen:joined:${code}`, nick)
+    sessionSet(`screen:mode:${code}`, mode)
     window.history.pushState(null, '', `/s/${code}`)
     setSession({ code, nick, mode })
   }, [])
 
   const leave = useCallback(() => {
     if (session) {
-      sessionStorage.removeItem(`screen:joined:${session.code}`)
-      sessionStorage.removeItem(`screen:mode:${session.code}`)
+      sessionRemove(`screen:joined:${session.code}`)
+      sessionRemove(`screen:mode:${session.code}`)
     }
     window.history.pushState(null, '', '/')
     setInitialCode('')
+    setInitialError(null)
     setAbout(false)
     setSession(null)
   }, [session])
@@ -67,6 +102,7 @@ export default function App() {
     function onPopState() {
       setSession(restoredSession())
       setInitialCode(codeFromPath())
+      setInitialError(invalidLinkError())
       setAbout(window.location.pathname === '/sobre')
     }
     window.addEventListener('popstate', onPopState)
@@ -99,7 +135,7 @@ export default function App() {
       ) : about ? (
         <About onBack={leave} />
       ) : (
-        <Home initialCode={initialCode} onEnter={enter} />
+        <Home initialCode={initialCode} initialError={initialError} onEnter={enter} />
       )}
     </>
   )
