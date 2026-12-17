@@ -5,6 +5,11 @@ import {
   type DiscordProfile,
 } from '../lib/discord'
 import {
+  SignalRateLimiter,
+  validateSignal,
+  type Signal,
+} from '../lib/signal'
+import {
   fetchIceServers,
   getSupabase,
   qualityById,
@@ -38,25 +43,6 @@ export interface StreamStats {
   rttMs: number | null
 }
 
-type Signal =
-  | {
-      type: 'hello'
-      from: string
-      nick: string
-      live: boolean
-      profile?: DiscordProfile | null
-    }
-  | {
-      type: 'stream-state'
-      from: string
-      nick: string
-      live: boolean
-      hasAudio: boolean
-      profile?: DiscordProfile | null
-    }
-  | { type: 'offer' | 'answer'; from: string; to: string; description: RTCSessionDescriptionInit }
-  | { type: 'ice'; from: string; to: string; candidate: RTCIceCandidateInit }
-  | { type: 'bye'; from: string }
 
 interface PeerConnection {
   pc: RTCPeerConnection
@@ -107,6 +93,7 @@ export function useScreenRoom(
   const startingShareRef = useRef(false)
   const phaseRef = useRef<Phase>('joining')
   const profileRef = useRef<DiscordProfile | null>(sanitizeDiscordProfile(discordProfile))
+  const signalLimiterRef = useRef(new SignalRateLimiter())
 
   const syncPeers = useCallback(() => {
     setPeers([...peersRef.current.values()])
@@ -258,7 +245,10 @@ export function useScreenRoom(
             type: 'offer',
             from: myId.current,
             to: peerId,
-            description: conn.pc.localDescription.toJSON(),
+            description: {
+              type: 'offer',
+              sdp: conn.pc.localDescription.sdp ?? '',
+            },
           })
         }
       } catch {
@@ -375,7 +365,12 @@ export function useScreenRoom(
             type: 'ice',
             from: myId.current,
             to: peerId,
-            candidate: event.candidate.toJSON(),
+            candidate: {
+              candidate: event.candidate.candidate,
+              sdpMid: event.candidate.sdpMid,
+              sdpMLineIndex: event.candidate.sdpMLineIndex,
+              usernameFragment: event.candidate.usernameFragment,
+            },
           })
         }
       }
@@ -459,8 +454,15 @@ export function useScreenRoom(
   )
 
   const handleSignal = useCallback(
-    async (signal: Signal) => {
-      if (signal.from === myId.current) return
+    async (rawSignal: unknown) => {
+      const signal = validateSignal(rawSignal)
+      if (!signal || signal.from === myId.current) return
+      if (!signalLimiterRef.current.allow(signal.from)) return
+      /* sala tem no máximo 4 pessoas: remetente desconhecido além dos
+         3 outros participantes é ruído ou abuso, não vira conexão */
+      const knownPeer =
+        peersRef.current.has(signal.from) || connsRef.current.has(signal.from)
+      if (!knownPeer && peersRef.current.size >= 3 && signal.type !== 'bye') return
       if (signal.type === 'hello') {
         upsertPeer({
           id: signal.from,
@@ -483,8 +485,16 @@ export function useScreenRoom(
         return
       }
       if (signal.type === 'bye') {
+        /* bye pode ser falsificado por outro membro: só fecha se a
+           presença confirmar que a pessoa realmente saiu */
+        const state = channelRef.current?.presenceState<{ peerId: string }>()
+        const stillPresent = state
+          ? Object.values(state).flat().some((p) => p.peerId === signal.from)
+          : false
+        if (stillPresent) return
         const nickLeft = peersRef.current.get(signal.from)?.nick
         closePeer(signal.from)
+        signalLimiterRef.current.forget(signal.from)
         if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
         return
       }
@@ -500,7 +510,7 @@ export function useScreenRoom(
           } catch {
             /* candidato de uma negociação já substituída */
           }
-        } else {
+        } else if (conn.pendingIce.length < 100) {
           conn.pendingIce.push(signal.candidate)
         }
         return
@@ -548,7 +558,10 @@ export function useScreenRoom(
               type: 'answer',
               from: myId.current,
               to: signal.from,
-              description: pc.localDescription.toJSON(),
+              description: {
+                type: 'answer',
+                sdp: pc.localDescription.sdp ?? '',
+              },
             })
           }
           await applySenderParams(signal.from)
@@ -832,6 +845,13 @@ export function useScreenRoom(
         setPhase('not-found')
         return
       }
+      if (status === 'rate_limited') {
+        setPhase('error')
+        setError(
+          'Muitas salas ou entradas seguidas a partir desta conta. Aguarde alguns minutos e tente de novo.',
+        )
+        return
+      }
       if (status !== 'ok') {
         setPhase('error')
         setError('A sala recusou a entrada. Crie uma sala nova e compartilhe o link de novo.')
@@ -853,7 +873,7 @@ export function useScreenRoom(
       channelRef.current = channel
 
       channel.on('broadcast', { event: 'signal' }, ({ payload }) => {
-        void handleSignal(payload as Signal)
+        void handleSignal(payload)
       })
       channel.on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState<{
@@ -862,9 +882,17 @@ export function useScreenRoom(
           live: boolean
           profile?: DiscordProfile | null
         }>()
+        const uuidRe =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
         const others = Object.values(state)
           .flat()
-          .filter((p) => p.peerId !== myId.current)
+          .filter(
+            (p) =>
+              typeof p.peerId === 'string' &&
+              uuidRe.test(p.peerId) &&
+              p.peerId !== myId.current,
+          )
+          .slice(0, 3)
         const presentIds = new Set(others.map((p) => p.peerId))
 
         for (const other of others) {
@@ -935,29 +963,73 @@ export function useScreenRoom(
       heartbeat = window.setInterval(() => {
         if (heartbeatBusy) return
         heartbeatBusy = true
-        /* entrar de novo em vez de só heartbeat: se a rede caiu por mais
-           de 45s e o registro de membro foi limpo, isto recoloca a
-           pessoa na sala em vez de deixá-la falando sozinha */
-        void supabase
-          .rpc(rpc, { p_code: code, p_nick: nick })
-          .then(({ data: status, error: heartbeatError }) => {
+        void (async () => {
+          try {
+            const { data: beat, error: beatError } = await supabase.rpc(
+              'heartbeat_room',
+              { p_code: code },
+            )
             if (cancelled) return
-            if (heartbeatError) {
+            if (beatError) {
               setNotice('Conexão com a sala instável. Tentando manter você dentro.')
+              return
+            }
+            /* 'ok' = registro vivo. Versões antigas do SQL retornam
+               null; nesse caso o registro é presumido vivo. */
+            if (beat === 'ok' || beat === null) return
+            /* registro limpo após queda longa: recoloca a pessoa na
+               sala. Quem criou tenta recriar; se a sala seguiu com
+               gente dentro ('exists'), entra como participante. A
+               identidade é a da sessão autenticada, ninguém assume o
+               lugar de outro. */
+            let status: string | null = null
+            if (mode === 'create') {
+              const created = await supabase.rpc('create_room', {
+                p_code: code,
+                p_nick: nick,
+              })
+              status = created.data
+              if (status === 'exists') {
+                const joined = await supabase.rpc('join_room', {
+                  p_code: code,
+                  p_nick: nick,
+                })
+                status = joined.data
+              }
+            } else {
+              const joined = await supabase.rpc('join_room', {
+                p_code: code,
+                p_nick: nick,
+              })
+              status = joined.data
+            }
+            if (cancelled) return
+            if (status === 'ok') {
+              trackPresence()
+              sendSignal({
+                type: 'hello',
+                from: myId.current,
+                nick,
+                live: localLiveRef.current,
+                profile: profileRef.current,
+              })
+              sendStreamState()
+              if (localLiveRef.current) void attachLocalTracks()
             } else if (status === 'full') {
               setPhase('full')
             } else if (status === 'not_found') {
               setPhase('not-found')
+            } else if (status === 'rate_limited') {
+              setNotice('Muitas tentativas seguidas. Aguarde um pouco e recarregue a página.')
             }
-          })
-          .then(
-            () => {
-              heartbeatBusy = false
-            },
-            () => {
-              heartbeatBusy = false
-            },
-          )
+          } catch {
+            if (!cancelled) {
+              setNotice('Conexão com a sala instável. Tentando manter você dentro.')
+            }
+          } finally {
+            heartbeatBusy = false
+          }
+        })()
       }, 20_000)
     }
 

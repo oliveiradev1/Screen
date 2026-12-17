@@ -23,10 +23,21 @@ interface Session {
   mode: 'create' | 'join'
 }
 
-function codeFromPath(): string {
+function rawCodeFromPath(): string | null {
   const match = window.location.pathname.match(/^\/s\/([^/]+)/)
-  if (!match) return ''
-  const code = normalizeRoomCode(decodeURIComponent(match[1]))
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    /* URL malformada (% solto) não derruba o app: vira link inválido */
+    return match[1]
+  }
+}
+
+function codeFromPath(): string {
+  const raw = rawCodeFromPath()
+  if (raw === null) return ''
+  const code = normalizeRoomCode(raw)
   return isValidRoomCode(code) ? code : ''
 }
 
@@ -64,9 +75,9 @@ function restoredSession(): Session | null {
 }
 
 function invalidLinkError(): string | null {
-  const match = window.location.pathname.match(/^\/s\/([^/]+)/)
-  if (!match) return null
-  const code = normalizeRoomCode(decodeURIComponent(match[1]))
+  const raw = rawCodeFromPath()
+  if (raw === null) return null
+  const code = normalizeRoomCode(raw)
   return isValidRoomCode(code)
     ? null
     : 'Esse link não tem o formato de uma sala do Screen. Ele pode ter sido copiado incompleto. Peça o link de novo ou cole o código abaixo.'

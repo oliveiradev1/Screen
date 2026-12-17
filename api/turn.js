@@ -5,10 +5,84 @@
 // apenas credenciais de curta duração, e só depois de provar que é
 // membro da sala: o token do Supabase é validado e a linha de membro
 // é conferida antes de gerar qualquer credencial.
+//
+// Proteções: rate limit por IP e por usuário (memória da instância,
+// melhor esforço em serverless), timeout nas chamadas externas,
+// validação da resposta da Cloudflare, Cache-Control: no-store e
+// erros genéricos sem detalhe interno.
+
+const TTL_SECONDS = 6 * 60 * 60
+const RATE_LIMIT = 30
+const RATE_WINDOW_MS = 10 * 60 * 1000
+const hits = new Map()
+
+function rateLimited(key, now = Date.now()) {
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < RATE_WINDOW_MS)
+  if (recent.length >= RATE_LIMIT) {
+    hits.set(key, recent)
+    return true
+  }
+  recent.push(now)
+  hits.set(key, recent)
+  if (hits.size > 5000) {
+    for (const [k, v] of hits) {
+      if (v.every((t) => now - t >= RATE_WINDOW_MS)) hits.delete(k)
+    }
+  }
+  return false
+}
+
+async function fetchWithTimeout(url, options, ms = 5000) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), ms)
+  try {
+    return await fetch(url, { ...options, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/* Só repassa servidores STUN/TURN bem formados; qualquer outra coisa
+   que o provedor devolva é descartada. */
+function sanitizeIceServers(raw) {
+  if (!Array.isArray(raw)) return null
+  const servers = []
+  for (const entry of raw.slice(0, 8)) {
+    if (!entry || typeof entry !== 'object') continue
+    const urls = (Array.isArray(entry.urls) ? entry.urls : [entry.urls])
+      .filter(
+        (u) =>
+          typeof u === 'string' &&
+          u.length <= 300 &&
+          /^(stun|stuns|turn|turns):[A-Za-z0-9.-]+(:\d{1,5})?(\?transport=(udp|tcp))?$/.test(u),
+      )
+      .slice(0, 16)
+    if (urls.length === 0) continue
+    const server = { urls }
+    if (typeof entry.username === 'string' && entry.username.length <= 512) {
+      server.username = entry.username
+    }
+    if (typeof entry.credential === 'string' && entry.credential.length <= 512) {
+      server.credential = entry.credential
+    }
+    servers.push(server)
+  }
+  return servers.length > 0 ? servers : null
+}
 
 export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store')
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'method_not_allowed' })
+    return
+  }
+
+  const ip =
+    (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+    req.socket?.remoteAddress ||
+    'unknown'
+  if (rateLimited(`ip:${ip}`)) {
+    res.status(429).json({ error: 'rate_limited' })
     return
   }
 
@@ -27,13 +101,18 @@ export default async function handler(req, res) {
   const auth = req.headers.authorization || ''
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null
   const code = typeof req.body?.code === 'string' ? req.body.code : null
-  if (!token || !code || !/^[A-HJ-KM-NP-Z2-9-]{19}$/.test(code)) {
+  if (
+    !token ||
+    token.length > 4096 ||
+    !code ||
+    !/^[A-HJ-KM-NP-Z2-9]{4}(-[A-HJ-KM-NP-Z2-9]{4}){3}$/.test(code)
+  ) {
     res.status(400).json({ error: 'bad_request' })
     return
   }
 
   try {
-    const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    const userRes = await fetchWithTimeout(`${supabaseUrl}/auth/v1/user`, {
       headers: { apikey: supabaseKey, Authorization: `Bearer ${token}` },
     })
     if (!userRes.ok) {
@@ -41,8 +120,16 @@ export default async function handler(req, res) {
       return
     }
     const user = await userRes.json()
+    if (!user || typeof user.id !== 'string') {
+      res.status(401).json({ error: 'unauthorized' })
+      return
+    }
+    if (rateLimited(`user:${user.id}`)) {
+      res.status(429).json({ error: 'rate_limited' })
+      return
+    }
 
-    const memberRes = await fetch(
+    const memberRes = await fetchWithTimeout(
       `${supabaseUrl}/rest/v1/screen_members` +
         `?room_code=eq.${encodeURIComponent(code)}` +
         `&user_id=eq.${encodeURIComponent(user.id)}&select=room_code`,
@@ -54,25 +141,28 @@ export default async function handler(req, res) {
       return
     }
 
-    const turnRes = await fetch(
-      `https://rtc.live.cloudflare.com/v1/turn/keys/${turnKeyId}/credentials/generate-ice-servers`,
+    const turnRes = await fetchWithTimeout(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(turnKeyId)}/credentials/generate-ice-servers`,
       {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${turnKeyToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ ttl: 86400 }),
+        body: JSON.stringify({ ttl: TTL_SECONDS }),
       },
     )
     if (!turnRes.ok) {
-      res
-        .status(502)
-        .json({ error: 'turn_provider_error', providerStatus: turnRes.status })
+      res.status(502).json({ error: 'turn_provider_error' })
       return
     }
-    const data = await turnRes.json()
-    res.status(200).json({ iceServers: data.iceServers })
+    const data = await turnRes.json().catch(() => null)
+    const iceServers = sanitizeIceServers(data?.iceServers)
+    if (!iceServers) {
+      res.status(502).json({ error: 'turn_provider_error' })
+      return
+    }
+    res.status(200).json({ iceServers })
   } catch {
     res.status(502).json({ error: 'turn_unavailable' })
   }

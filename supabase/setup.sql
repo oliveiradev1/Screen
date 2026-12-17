@@ -47,14 +47,100 @@ using (user_id = (select auth.uid()));
 -- sem este grant a consulta da autorização falha com permission denied
 grant select on public.screen_members to authenticated;
 
+-- Índices das consultas quentes: limpeza por last_seen_at, salas do
+-- usuário e salas antigas vazias.
+create index if not exists screen_members_last_seen_idx
+  on public.screen_members (last_seen_at);
+create index if not exists screen_members_user_idx
+  on public.screen_members (user_id, last_seen_at);
+create index if not exists screen_rooms_created_idx
+  on public.screen_rooms (created_at);
+
+-- Rate limit por usuário autenticado (anônimo ou Discord). Sem acesso
+-- pela API: só as funções security definer leem e escrevem aqui.
+create table if not exists public.screen_rate_limits (
+  user_id uuid not null,
+  action text not null,
+  window_start timestamptz not null,
+  hits int not null default 0,
+  primary key (user_id, action, window_start)
+);
+alter table public.screen_rate_limits enable row level security;
+revoke all on public.screen_rate_limits from public, anon, authenticated;
+
+-- Controle da limpeza: no máximo uma vez por minuto, mesmo com muita
+-- gente criando e entrando em sala ao mesmo tempo.
+create table if not exists public.screen_meta (
+  key text primary key,
+  value timestamptz not null
+);
+alter table public.screen_meta enable row level security;
+revoke all on public.screen_meta from public, anon, authenticated;
+
+-- Registra um hit e diz se ainda está dentro do limite da janela.
+create or replace function public.screen_rate_hit(
+  p_user uuid,
+  p_action text,
+  p_limit int,
+  p_window interval
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_window timestamptz := date_bin(p_window, now(), timestamptz 'epoch');
+  v_hits int;
+begin
+  insert into public.screen_rate_limits (user_id, action, window_start, hits)
+  values (p_user, p_action, v_window, 1)
+  on conflict (user_id, action, window_start)
+  do update set hits = public.screen_rate_limits.hits + 1
+  returning hits into v_hits;
+  return v_hits <= p_limit;
+end;
+$$;
+revoke all on function public.screen_rate_hit(uuid, text, int, interval)
+  from public, anon, authenticated;
+
+-- Nick é texto de exibição: sem caracteres de controle, até 24.
+create or replace function public.screen_clean_nick(p_nick text)
+returns text
+language sql
+immutable
+as $$
+  select left(
+    regexp_replace(coalesce(nullif(trim(p_nick), ''), 'Alguém'),
+                   '[[:cntrl:]]', '', 'g'),
+    24
+  );
+$$;
+revoke all on function public.screen_clean_nick(text)
+  from public, anon, authenticated;
+
 -- Limpeza: membro sem sinal de vida há 45 segundos é considerado fora;
 -- sala vazia há mais de 1 hora é apagada.
 create or replace function public.screen_cleanup()
 returns void
-language sql
+language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_last timestamptz;
+begin
+  -- uma limpeza por vez, e no máximo uma por minuto
+  if not pg_try_advisory_xact_lock(hashtext('screen_cleanup')) then
+    return;
+  end if;
+  select value into v_last from public.screen_meta where key = 'last_cleanup';
+  if v_last is not null and v_last > now() - interval '60 seconds' then
+    return;
+  end if;
+  insert into public.screen_meta (key, value) values ('last_cleanup', now())
+  on conflict (key) do update set value = now();
+
   delete from public.screen_members
   where last_seen_at < now() - interval '45 seconds';
 
@@ -63,6 +149,10 @@ as $$
     and not exists (
       select 1 from public.screen_members m where m.room_code = r.code
     );
+
+  delete from public.screen_rate_limits
+  where window_start < now() - interval '1 day';
+end;
 $$;
 
 create or replace function public.create_room(p_code text, p_nick text)
@@ -73,6 +163,7 @@ set search_path = public
 as $$
 declare
   v_user uuid := auth.uid();
+  v_active int;
 begin
   if v_user is null then
     return 'unauthorized';
@@ -86,13 +177,16 @@ begin
   insert into public.screen_rooms (code) values (p_code)
   on conflict (code) do nothing;
 
+  -- trava a sala: criação e recuperação não disputam com entradas
+  perform 1 from public.screen_rooms where code = p_code for update;
+
   -- quem já é membro (ex.: recarregou a página) continua dentro
   if exists (
     select 1 from public.screen_members
     where room_code = p_code and user_id = v_user
   ) then
     update public.screen_members
-    set nick = left(p_nick, 24), last_seen_at = now()
+    set nick = public.screen_clean_nick(p_nick), last_seen_at = now()
     where room_code = p_code and user_id = v_user;
     return 'ok';
   end if;
@@ -102,8 +196,20 @@ begin
     return 'exists';
   end if;
 
+  -- antiabuso: no máximo 10 salas novas por hora e 4 salas ativas
+  -- ao mesmo tempo por usuário
+  if not public.screen_rate_hit(v_user, 'create_room', 10, interval '1 hour') then
+    return 'rate_limited';
+  end if;
+  select count(*) into v_active
+  from public.screen_members
+  where user_id = v_user and last_seen_at > now() - interval '45 seconds';
+  if v_active >= 4 then
+    return 'rate_limited';
+  end if;
+
   insert into public.screen_members (room_code, user_id, nick)
-  values (p_code, v_user, left(p_nick, 24));
+  values (p_code, v_user, public.screen_clean_nick(p_nick));
   return 'ok';
 end;
 $$;
@@ -138,9 +244,15 @@ begin
     where room_code = p_code and user_id = v_user
   ) then
     update public.screen_members
-    set nick = left(p_nick, 24), last_seen_at = now()
+    set nick = public.screen_clean_nick(p_nick), last_seen_at = now()
     where room_code = p_code and user_id = v_user;
     return 'ok';
+  end if;
+
+  -- antiabuso: entradas novas limitadas por usuário (recuperação de
+  -- quem já é membro não passa por aqui)
+  if not public.screen_rate_hit(v_user, 'join_room', 60, interval '1 hour') then
+    return 'rate_limited';
   end if;
 
   select count(*) into v_count
@@ -152,20 +264,33 @@ begin
   end if;
 
   insert into public.screen_members (room_code, user_id, nick)
-  values (p_code, v_user, left(p_nick, 24));
+  values (p_code, v_user, public.screen_clean_nick(p_nick));
   return 'ok';
 end;
 $$;
 
-create or replace function public.heartbeat_room(p_code text)
-returns void
-language sql
+-- Retorna 'ok' se o registro de membro segue vivo e 'gone' se ele foi
+-- limpo após uma queda longa; o cliente usa isso para recolocar a
+-- pessoa na sala com a própria identidade autenticada.
+drop function if exists public.heartbeat_room(text);
+create function public.heartbeat_room(p_code text)
+returns text
+language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_rows int;
+begin
+  if auth.uid() is null then
+    return 'unauthorized';
+  end if;
   update public.screen_members
   set last_seen_at = now()
   where room_code = p_code and user_id = auth.uid();
+  get diagnostics v_rows = row_count;
+  return case when v_rows > 0 then 'ok' else 'gone' end;
+end;
 $$;
 
 create or replace function public.leave_room(p_code text)
