@@ -139,6 +139,11 @@ export default function App() {
         const providerToken = authSession.provider_token
         stripDiscordTokensFromStorage()
         const fresh = await fetchDiscordProfile(providerToken)
+        if (!fresh && profileForUser.current === user.id) {
+          /* falha transitória não marca como buscado: próximo evento
+             de sessão tenta de novo em vez de ficar incompleto */
+          profileForUser.current = null
+        }
         if (!cancelled && fresh && profileForUser.current === user.id) {
           setDiscordProfile((current) => mergeProfiles(current ?? base, fresh))
         }

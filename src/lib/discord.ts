@@ -145,25 +145,36 @@ export function profileFromUser(user: User): DiscordProfile | null {
 export async function fetchDiscordProfile(
   providerToken: string,
 ): Promise<DiscordProfile | null> {
-  try {
-    const res = await fetch('https://discord.com/api/users/@me', {
-      headers: { Authorization: `Bearer ${providerToken}` },
-    })
-    if (!res.ok) return null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const controller = new AbortController()
+      const timer = window.setTimeout(() => controller.abort(), 5000)
+      const res = await fetch('https://discord.com/api/users/@me', {
+        headers: { Authorization: `Bearer ${providerToken}` },
+        signal: controller.signal,
+      }).finally(() => window.clearTimeout(timer))
+      if (!res.ok) {
+        if (res.status >= 500 && attempt === 0) continue
+        return null
+      }
     const data = asRecord(await res.json())
     const id = cleanText(data.id, 25)
     const displayName = cleanText(data.global_name ?? data.username, 64)
     if (!displayName) return null
-    return sanitizeDiscordProfile({
-      displayName,
-      username: cleanText(data.username, 64),
-      avatarUrl: imageFromHash('avatars', id, data.avatar, 256),
-      bannerUrl: imageFromHash('banners', id, data.banner, 512),
-      accentColor: cleanAccentColor(data.accent_color ?? data.banner_color),
-    })
-  } catch {
-    return null
+      return sanitizeDiscordProfile({
+        displayName,
+        username: cleanText(data.username, 64),
+        avatarUrl: imageFromHash('avatars', id, data.avatar, 256),
+        bannerUrl: imageFromHash('banners', id, data.banner, 512),
+        accentColor: cleanAccentColor(data.accent_color ?? data.banner_color),
+      })
+    } catch {
+      /* timeout ou rede: uma nova tentativa antes de desistir;
+         o perfil básico dos metadados continua valendo */
+      if (attempt === 1) return null
+    }
   }
+  return null
 }
 
 export function mergeProfiles(

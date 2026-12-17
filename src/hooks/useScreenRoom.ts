@@ -4,6 +4,8 @@ import {
   sanitizeDiscordProfile,
   type DiscordProfile,
 } from '../lib/discord'
+import { screenLog, shortId } from '../lib/log'
+import { FrozenDetector, PresenceGrace } from '../lib/stability'
 import {
   SignalRateLimiter,
   validateSignal,
@@ -94,6 +96,9 @@ export function useScreenRoom(
   const phaseRef = useRef<Phase>('joining')
   const profileRef = useRef<DiscordProfile | null>(sanitizeDiscordProfile(discordProfile))
   const signalLimiterRef = useRef(new SignalRateLimiter())
+  const presenceGraceRef = useRef(new PresenceGrace())
+  const frozenRef = useRef(new FrozenDetector())
+  const bitrateFactorRef = useRef(1)
 
   const syncPeers = useCallback(() => {
     setPeers([...peersRef.current.values()])
@@ -184,7 +189,7 @@ export function useScreenRoom(
   const applySenderParams = useCallback(async (onlyPeerId?: string) => {
     const q = qualityById(qualityRef.current)
     const viewers = Math.max(1, connsRef.current.size)
-    const perViewer = Math.round(q.maxBitrate / viewers)
+    const perViewer = Math.round((q.maxBitrate * bitrateFactorRef.current) / viewers)
     const targets = onlyPeerId
       ? [connsRef.current.get(onlyPeerId)].filter(Boolean)
       : [...connsRef.current.values()]
@@ -393,7 +398,12 @@ export function useScreenRoom(
           return { ...streams, [peerId]: stream }
         })
       }
+      pc.oniceconnectionstatechange = () => {
+        screenLog('ice-state', { peer: shortId(peerId), state: pc.iceConnectionState })
+        if (pc.iceConnectionState === 'failed') scheduleRestart(peerId, conn, 1000)
+      }
       pc.onconnectionstatechange = () => {
+        screenLog('connection-state', { peer: shortId(peerId), state: pc.connectionState })
         refreshConnection()
         const state = pc.connectionState
         if (state === 'connected') {
@@ -709,6 +719,29 @@ export function useScreenRoom(
   useEffect(() => {
     if (phase !== 'ready') return
     const timer = window.setInterval(async () => {
+      /* reavalia a graça de presença mesmo sem evento novo */
+      const channel = channelRef.current
+      if (channel) {
+        const state = channel.presenceState<{ peerId: string }>()
+        const presentIds = new Set(
+          Object.values(state).flat().map((p) => p.peerId),
+        )
+        const healthyIds = new Set(
+          [...connsRef.current.entries()]
+            .filter(([, c]) => c.pc.connectionState === 'connected')
+            .map(([id]) => id),
+        )
+        for (const knownId of presenceGraceRef.current.sync(
+          presentIds,
+          [...peersRef.current.keys()],
+          healthyIds,
+        )) {
+          const nickLeft = peersRef.current.get(knownId)?.nick
+          screenLog('presence-expired', { peer: shortId(knownId) })
+          closePeer(knownId)
+          if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
+        }
+      }
       const livePeer = [...peersRef.current.values()].find((p) => p.live)
       const conn = livePeer
         ? connsRef.current.get(livePeer.id)
@@ -721,8 +754,16 @@ export function useScreenRoom(
         const report = await conn.pc.getStats()
         const next: StreamStats = { ...EMPTY_STATS }
         let bytes: number | null = null
+        let frames: number | null = null
+        let packetsLost: number | null = null
+        let packets: number | null = null
+        let relay = false
         report.forEach((stat) => {
           if (stat.type === 'candidate-pair' && stat.state === 'succeeded') {
+            const local = stat.localCandidateId ? report.get(stat.localCandidateId) : null
+            const remote = stat.remoteCandidateId ? report.get(stat.remoteCandidateId) : null
+            relay =
+              local?.candidateType === 'relay' || remote?.candidateType === 'relay'
             next.rttMs =
               typeof stat.currentRoundTripTime === 'number'
                 ? Math.round(stat.currentRoundTripTime * 1000)
@@ -740,6 +781,9 @@ export function useScreenRoom(
             stat.framesPerSecond != null ? Math.round(stat.framesPerSecond) : null
           bytes =
             stat.type === 'inbound-rtp' ? stat.bytesReceived : stat.bytesSent
+          frames = stat.framesDecoded ?? stat.framesEncoded ?? null
+          packetsLost = stat.packetsLost ?? null
+          packets = (stat.packetsReceived ?? stat.packetsSent ?? 0) + (stat.packetsLost ?? 0)
           const codec = stat.codecId ? report.get(stat.codecId) : null
           next.codec = codec?.mimeType?.split('/')[1]?.toUpperCase() ?? null
         })
@@ -755,12 +799,35 @@ export function useScreenRoom(
         }
         if (bytes !== null) statsPrevRef.current = { bytes, at: now }
         setStats(next)
+        /* congelamento: conectado mas sem quadros novos */
+        if (livePeer && frozenRef.current.observe(frames ?? bytes, true)) {
+          screenLog('stream-frozen', { peer: shortId(livePeer.id), relay })
+          setNotice('A transmissão travou. Tentando restabelecer a conexão.')
+          const frozenConn = connsRef.current.get(livePeer.id)
+          if (frozenConn) scheduleRestart(livePeer.id, frozenConn, 500)
+        } else if (!livePeer) {
+          frozenRef.current.observe(null, false)
+        }
+        /* qualidade adaptativa: perda alta reduz a taxa enviada em
+           degraus, sem mexer na resolução escolhida; rede limpa
+           devolve o teto aos poucos */
+        if (packetsLost !== null && packets && packets > 100) {
+          const lossRatio = packetsLost / packets
+          if (lossRatio > 0.08 && bitrateFactorRef.current > 0.35) {
+            bitrateFactorRef.current = Math.max(0.35, bitrateFactorRef.current * 0.7)
+            screenLog('bitrate-down', { factor: bitrateFactorRef.current, relay })
+            void applySenderParams()
+          } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
+            bitrateFactorRef.current = Math.min(1, bitrateFactorRef.current * 1.25)
+            void applySenderParams()
+          }
+        }
       } catch {
         /* estatísticas são só exibição */
       }
     }, 2000)
     return () => window.clearInterval(timer)
-  }, [phase])
+  }, [phase, applySenderParams, closePeer, scheduleRestart])
 
   /* entrada na sala */
   useEffect(() => {
@@ -769,6 +836,8 @@ export function useScreenRoom(
     let heartbeatBusy = false
     let subscribedOnce = false
     let releaseRoomLock: () => void = () => undefined
+    let cleanupListeners: () => void = () => undefined
+    let turnRefresh: number | null = null
     const joiningTimer = window.setTimeout(() => {
       if (!cancelled && phaseRef.current === 'joining') {
         setPhase('error')
@@ -914,12 +983,24 @@ export function useScreenRoom(
             if (localLiveRef.current) void attachLocalTracks(other.peerId)
           }
         }
-        for (const knownId of [...peersRef.current.keys()]) {
-          if (!presentIds.has(knownId)) {
-            const nickLeft = peersRef.current.get(knownId)?.nick
-            closePeer(knownId)
-            if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
-          }
+        /* sumir de uma sincronização pode ser oscilação do Realtime,
+           não saída: só remove depois do período de graça, e conexão
+           saudável (mídia fluindo) ganha graça bem maior */
+        const healthyIds = new Set(
+          [...connsRef.current.entries()]
+            .filter(([, c]) => c.pc.connectionState === 'connected')
+            .map(([id]) => id),
+        )
+        const expired = presenceGraceRef.current.sync(
+          presentIds,
+          [...peersRef.current.keys()],
+          healthyIds,
+        )
+        for (const knownId of expired) {
+          const nickLeft = peersRef.current.get(knownId)?.nick
+          screenLog('presence-expired', { peer: shortId(knownId) })
+          closePeer(knownId)
+          if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
         }
       })
 
@@ -960,6 +1041,36 @@ export function useScreenRoom(
         }
       })
 
+      const beatNow = () => {
+        void supabase.rpc('heartbeat_room', { p_code: code }).then(
+          ({ data }) => {
+            if (data === 'gone' && !cancelled) {
+              screenLog('member-expired-recovering', {})
+            }
+          },
+          () => undefined,
+        )
+      }
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') beatNow()
+      }
+      document.addEventListener('visibilitychange', onVisible)
+      window.addEventListener('online', beatNow)
+      cleanupListeners = () => {
+        document.removeEventListener('visibilitychange', onVisible)
+        window.removeEventListener('online', beatNow)
+      }
+      /* credencial TURN vale 6h; renova a cada 2h nas conexões vivas */
+      turnRefresh = window.setInterval(() => {
+        void refreshIceServers().then((servers) => {
+          for (const conn of connsRef.current.values()) {
+            try {
+              conn.pc.setConfiguration({ iceServers: servers, bundlePolicy: 'max-bundle' })
+            } catch { /* conexão encerrando */ }
+          }
+          screenLog('turn-credentials-refreshed', {})
+        })
+      }, 2 * 60 * 60 * 1000)
       heartbeat = window.setInterval(() => {
         if (heartbeatBusy) return
         heartbeatBusy = true
@@ -1039,6 +1150,9 @@ export function useScreenRoom(
       cancelled = true
       window.clearTimeout(joiningTimer)
       if (heartbeat) window.clearInterval(heartbeat)
+      if (turnRefresh) window.clearInterval(turnRefresh)
+      cleanupListeners()
+      screenLog('room-left', {})
       sendSignal({ type: 'bye', from: myPeerId })
       localStreamRef.current?.getTracks().forEach((t) => t.stop())
       localStreamRef.current = null

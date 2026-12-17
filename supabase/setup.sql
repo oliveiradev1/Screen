@@ -119,8 +119,12 @@ $$;
 revoke all on function public.screen_clean_nick(text)
   from public, anon, authenticated;
 
--- Limpeza: membro sem sinal de vida há 45 segundos é considerado fora;
--- sala vazia há mais de 1 hora é apagada.
+-- Limpeza: membro sem sinal de vida há 3 minutos é considerado fora.
+-- O heartbeat roda a cada 20s, mas aba em segundo plano, suspensão do
+-- navegador e do computador atrasam timers; 3 minutos absorve a
+-- oscilação curta sem manter fantasma para sempre, e quem volta depois
+-- disso é recolocado pelo heartbeat com a própria identidade.
+-- Sala vazia há mais de 1 hora é apagada.
 create or replace function public.screen_cleanup()
 returns void
 language plpgsql
@@ -142,7 +146,7 @@ begin
   on conflict (key) do update set value = now();
 
   delete from public.screen_members
-  where last_seen_at < now() - interval '45 seconds';
+  where last_seen_at < now() - interval '3 minutes';
 
   delete from public.screen_rooms r
   where r.created_at < now() - interval '1 hour'
@@ -203,7 +207,7 @@ begin
   end if;
   select count(*) into v_active
   from public.screen_members
-  where user_id = v_user and last_seen_at > now() - interval '45 seconds';
+  where user_id = v_user and last_seen_at > now() - interval '3 minutes';
   if v_active >= 4 then
     return 'rate_limited';
   end if;
@@ -337,7 +341,7 @@ using (
     from public.screen_members m
     where m.user_id = (select auth.uid())
       and 'screen:' || m.room_code = (select realtime.topic())
-      and m.last_seen_at > now() - interval '2 minutes'
+      and m.last_seen_at > now() - interval '4 minutes'
   )
 );
 
@@ -353,6 +357,6 @@ with check (
     from public.screen_members m
     where m.user_id = (select auth.uid())
       and 'screen:' || m.room_code = (select realtime.topic())
-      and m.last_seen_at > now() - interval '2 minutes'
+      and m.last_seen_at > now() - interval '4 minutes'
   )
 );
