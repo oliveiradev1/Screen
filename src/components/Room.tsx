@@ -37,6 +37,27 @@ export function Room({ code, nick, mode, onLeave }: Props) {
   const [volume, setVolume] = useState(1)
   const [muted, setMuted] = useState(false)
   const [copied, setCopied] = useState<'link' | 'code' | null>(null)
+  const [railWidth, setRailWidth] = useState(() => {
+    const saved = Number(localStorage.getItem('screen:rail-width'))
+    return saved >= 220 && saved <= 520 ? saved : 320
+  })
+  const [railCollapsed, setRailCollapsed] = useState(false)
+
+  function startRailDrag(event: React.PointerEvent) {
+    if (railCollapsed) return
+    event.preventDefault()
+    const move = (e: PointerEvent) => {
+      const width = Math.min(520, Math.max(220, window.innerWidth - e.clientX))
+      setRailWidth(width)
+      localStorage.setItem('screen:rail-width', String(width))
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
 
   useEffect(() => {
     const video = remoteVideoRef.current
@@ -135,7 +156,12 @@ export function Room({ code, nick, mode, onLeave }: Props) {
           </button>
         </div>
       )}
-      <div className="room-main">
+      <div
+        className="room-main"
+        style={
+          { '--rail-w': railCollapsed ? '0px' : `${railWidth}px` } as React.CSSProperties
+        }
+      >
         <div className="stage" ref={stageRef}>
           <span className="corner tl" />
           <span className="corner tr" />
@@ -264,7 +290,23 @@ export function Room({ code, nick, mode, onLeave }: Props) {
           </div>
         </div>
 
-        <aside className="rail">
+        <div
+          className={`rail-handle${railCollapsed ? ' collapsed' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Ajustar largura do painel lateral"
+          title={
+            railCollapsed
+              ? 'Clique para mostrar o painel'
+              : 'Arraste para ajustar · clique duplo para recolher'
+          }
+          onPointerDown={startRailDrag}
+          onClick={() => {
+            if (railCollapsed) setRailCollapsed(false)
+          }}
+          onDoubleClick={() => setRailCollapsed((c) => !c)}
+        />
+        <aside className={`rail${railCollapsed ? ' collapsed' : ''}`}>
           <section>
             <div className="section-label">
               <span className="num">01/</span>
@@ -298,7 +340,7 @@ export function Room({ code, nick, mode, onLeave }: Props) {
           <section>
             <div className="section-label">
               <span className="num">02/</span>
-              <span className="hud">Pessoas · 2 no máximo</span>
+              <span className="hud">Pessoas</span>
             </div>
             <ul className="people">
               <li>
@@ -358,11 +400,6 @@ export function Room({ code, nick, mode, onLeave }: Props) {
                 Transmitir minha tela
               </button>
             )}
-            <p className="hint" style={{ marginTop: 14, color: 'var(--muted)', fontSize: 13 }}>
-              A qualidade é o teto: a resolução real depende da sua tela e da
-              conexão, e aparece nas medidas abaixo. Para o áudio ir junto,
-              compartilhe uma aba marcando o áudio dela, ou a tela inteira.
-            </p>
           </section>
 
           <section>
@@ -371,10 +408,6 @@ export function Room({ code, nick, mode, onLeave }: Props) {
               <span className="hud">Conexão</span>
             </div>
             <dl className="stats">
-              <div>
-                <dt className="hud">Estado</dt>
-                <dd>{CONNECTION_LABEL[room.connection]}</dd>
-              </div>
               <div>
                 <dt className="hud">Resolução real</dt>
                 <dd>{resolution}</dd>
@@ -386,10 +419,6 @@ export function Room({ code, nick, mode, onLeave }: Props) {
               <div>
                 <dt className="hud">Quadros</dt>
                 <dd>{room.stats.fps ? `${room.stats.fps} fps` : '—'}</dd>
-              </div>
-              <div>
-                <dt className="hud">Codec</dt>
-                <dd>{room.stats.codec ?? '—'}</dd>
               </div>
               <div>
                 <dt className="hud">Latência</dt>

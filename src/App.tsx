@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { About } from './components/About'
 import { Home } from './components/Home'
 import { Room } from './components/Room'
 import { isConfigured, isValidRoomCode, normalizeRoomCode } from './lib/screen'
@@ -42,6 +43,7 @@ function BrandMark() {
 export default function App() {
   const [session, setSession] = useState<Session | null>(restoredSession)
   const [initialCode, setInitialCode] = useState(codeFromPath)
+  const [about, setAbout] = useState(() => window.location.pathname === '/sobre')
 
   const enter = useCallback((code: string, nick: string, mode: 'create' | 'join') => {
     sessionStorage.setItem(`screen:joined:${code}`, nick)
@@ -57,6 +59,7 @@ export default function App() {
     }
     window.history.pushState(null, '', '/')
     setInitialCode('')
+    setAbout(false)
     setSession(null)
   }, [session])
 
@@ -64,6 +67,7 @@ export default function App() {
     function onPopState() {
       setSession(restoredSession())
       setInitialCode(codeFromPath())
+      setAbout(window.location.pathname === '/sobre')
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
@@ -76,10 +80,6 @@ export default function App() {
           <BrandMark />
           SCREEN
         </button>
-        <nav aria-label="Sobre">
-          <span className="hud hide-small">Tela e áudio · P2P</span>
-          <span className="hud hide-small">Sem cadastro</span>
-        </nav>
         <div className="topbar-status">
           <span className={`dot${isConfigured ? ' on' : ''}`} />
           <span className="hud">
@@ -96,6 +96,8 @@ export default function App() {
           mode={session.mode}
           onLeave={leave}
         />
+      ) : about ? (
+        <About onBack={leave} />
       ) : (
         <Home initialCode={initialCode} onEnter={enter} />
       )}

@@ -65,10 +65,6 @@ export function Home({ initialCode, onEnter }: Props) {
             <span className="corner tr" />
             <span className="corner bl" />
             <span className="corner br" />
-            <div className="frame-note">
-              <span className="hud">Área de transmissão</span>
-              <p>É aqui que a tela aparece, ocupando a página inteira.</p>
-            </div>
           </div>
         </section>
 
@@ -183,6 +179,16 @@ export function Home({ initialCode, onEnter }: Props) {
 
       <footer className="home-foot">
         <span className="hud">Vídeo e áudio vão direto entre os navegadores</span>
+        <nav className="foot-links" aria-label="Links">
+          <a href="/sobre">Como funciona</a>
+          <a
+            href="https://github.com/oliveiradev1/Screen"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Código no GitHub
+          </a>
+        </nav>
         <span className="hud">Nada é gravado · nada fica salvo</span>
       </footer>
     </main>

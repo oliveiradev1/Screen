@@ -71,11 +71,22 @@ Muita operadora brasileira usa CGNAT, e aí a conexão direta entre os navegador
 O plano gratuito da Cloudflare Realtime inclui 1.000 GB de relay por mês, o que a 1080p rende centenas de horas. Para ativar:
 
 1. Crie uma conta gratuita em [dash.cloudflare.com](https://dash.cloudflare.com) (não precisa de domínio).
-2. Vá em **Realtime > TURN** e crie uma chave. Você recebe um **Turn Token ID** e um **API Token** (o token só aparece uma vez).
+2. Vá em **Realtime > TURN Server**, clique em **Create** e crie uma chave. Você recebe um **App ID** (o ID da chave) e um **API Token** (o token só aparece uma vez, copie na hora).
 3. Na Vercel, no projeto, em **Settings > Environment Variables**, cadastre `TURN_KEY_ID` e `TURN_KEY_API_TOKEN` como **Sensitive**, para Production e Preview. Nunca mande o token por chat nem coloque no frontend.
 4. Faça um novo deploy.
 
 A função `api/turn.js` guarda a chave no servidor e só gera credenciais temporárias (24 horas) para quem já é membro da sala, validando o token do Supabase. Sem essas variáveis, o Screen tenta só com STUN público e avisa se a rede exigir relay.
+
+## Variáveis de ambiente (resumo)
+
+| Variável | Onde fica | Para quê |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | Vercel e `.env.local` | Endereço do seu projeto Supabase |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Vercel e `.env.local` | Chave pública do Supabase (pública por desenho) |
+| `TURN_KEY_ID` | Só na Vercel, como Sensitive | ID da chave TURN da Cloudflare |
+| `TURN_KEY_API_TOKEN` | Só na Vercel, como Sensitive | Token da chave TURN. Nunca no frontend, nunca em print |
+
+Depois de cadastrar ou trocar variável na Vercel, faça um novo deploy para a função `/api/turn` enxergar os valores novos.
 
 ## Privacidade e segurança
 
@@ -101,4 +112,18 @@ npm run build   # TypeScript + build de produção
 npm run lint    # oxlint
 ```
 
-Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociação WebRTC (negociação perfeita, com troca de transmissor sem derrubar a conexão); `src/components/` tem a página inicial e a sala; `supabase/setup.sql` é todo o backend.
+Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociação WebRTC (negociação perfeita, com troca de transmissor sem derrubar a conexão); `src/components/` tem a página inicial, a sala e a página "Como funciona" (`/sobre`); `api/turn.js` gera as credenciais do relay; `supabase/setup.sql` é todo o backend.
+
+## Segurança
+
+O modelo de segurança, o que cuidar na sua instalação e os limites conhecidos estão em [SECURITY.md](SECURITY.md). Resumo: o link da sala é o convite, o limite de 2 pessoas e o canal privado são aplicados no banco via RLS, a mídia é criptografada de navegador para navegador e nenhuma chave secreta chega ao frontend.
+
+## Licença
+
+[MIT](LICENSE). Use, copie, modifique e publique a sua versão como quiser, mantendo o aviso de copyright.
+
+## Apoie o projeto
+
+O Screen é gratuito e de código aberto. Se ele te ajudou, um café mantém o projeto vivo:
+
+<a href="https://www.buymeacoffee.com/oliveiradev1" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
