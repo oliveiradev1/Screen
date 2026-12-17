@@ -28,10 +28,20 @@ create table if not exists public.screen_members (
   primary key (room_code, user_id)
 );
 
--- Sem políticas de acesso direto: ninguém lê nem escreve nas tabelas
--- pela API. Só as funções abaixo (security definer) mexem nelas.
+-- Sem acesso direto de escrita: só as funções abaixo (security definer)
+-- mexem nas tabelas. A única leitura permitida é a da própria linha de
+-- membro, porque a política do canal privado (no fim deste arquivo)
+-- consulta esta tabela com as permissões de quem está entrando; sem
+-- esta política a consulta volta vazia e o canal é recusado.
 alter table public.screen_rooms enable row level security;
 alter table public.screen_members enable row level security;
+
+drop policy if exists "members read own membership" on public.screen_members;
+create policy "members read own membership"
+on public.screen_members
+for select
+to authenticated
+using (user_id = (select auth.uid()));
 
 -- Limpeza: membro sem sinal de vida há 45 segundos é considerado fora;
 -- sala vazia há mais de 1 hora é apagada.
