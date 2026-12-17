@@ -43,6 +43,10 @@ for select
 to authenticated
 using (user_id = (select auth.uid()));
 
+-- a política acima só vale com o privilégio de leitura na tabela;
+-- sem este grant a consulta da autorização falha com permission denied
+grant select on public.screen_members to authenticated;
+
 -- Limpeza: membro sem sinal de vida há 45 segundos é considerado fora;
 -- sala vazia há mais de 1 hora é apagada.
 create or replace function public.screen_cleanup()
