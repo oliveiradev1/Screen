@@ -60,12 +60,6 @@ export function Home({ initialCode, onEnter }: Props) {
               Sem cadastro, sem chat, sem câmera. A voz continua onde já está.
             </p>
           </div>
-          <div className="capture-frame" aria-hidden="true">
-            <span className="corner tl" />
-            <span className="corner tr" />
-            <span className="corner bl" />
-            <span className="corner br" />
-          </div>
         </section>
 
         <div className="home-form">
