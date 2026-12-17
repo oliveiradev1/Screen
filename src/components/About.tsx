@@ -22,7 +22,7 @@ export function About({ onBack }: Props) {
           O Screen existe para um momento só: você está no Discord com alguém,
           quer mostrar sua tela com áudio em qualidade alta, e não quer
           depender do compartilhamento do próprio Discord. Você cria uma sala,
-          manda o link e transmite. Sem cadastro, sem chat, sem câmera. A voz
+          manda o link e transmite. Cadastro opcional, sem chat, sem câmera. A voz
           continua onde já está.
         </p>
       </section>
@@ -35,7 +35,11 @@ export function About({ onBack }: Props) {
         <ol className="about-steps">
           <li>
             <strong>Escolha um nick e crie a sala.</strong> O nick só aparece
-            para a outra pessoa, não vira conta.
+            para a outra pessoa, não vira conta. Se quiser, conecte o
+            Discord ao lado do nick: seu avatar e banner aparecem ao clicar
+            no seu nome na sala, só enquanto você estiver nela. Nada do
+            perfil fica salvo, e dá para voltar a usar só o nick quando
+            quiser.
           </li>
           <li>
             <strong>Mande o link</strong> para quem vai assistir, pelo Discord

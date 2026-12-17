@@ -11,15 +11,22 @@ import {
   VolumeX,
   X,
 } from 'lucide-react'
-import { useScreenRoom } from '../hooks/useScreenRoom'
+import { useScreenRoom, type PeerInfo } from '../hooks/useScreenRoom'
+import type { DiscordProfile } from '../lib/discord'
 import { QUALITIES, formatBitrate } from '../lib/screen'
+import { ProfileCard } from './ProfileCard'
 
 interface Props {
   code: string
   nick: string
   mode: 'create' | 'join'
+  discordProfile: DiscordProfile | null
   onLeave: () => void
 }
+
+/* 'self' ou o id de quem está na sala; os dados do cartão são derivados
+   da presença atual, então somem junto quando a pessoa sai */
+type SelectedProfile = 'self' | string
 
 const CONNECTION_LABEL: Record<string, string> = {
   idle: 'Aguardando',
@@ -29,8 +36,9 @@ const CONNECTION_LABEL: Record<string, string> = {
   failed: 'Falhou',
 }
 
-export function Room({ code, nick, mode, onLeave }: Props) {
-  const room = useScreenRoom(code, nick, mode)
+export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
+  const room = useScreenRoom(code, nick, mode, discordProfile)
+  const [selectedProfile, setSelectedProfile] = useState<SelectedProfile | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
   const localVideoRef = useRef<HTMLVideoElement>(null)
@@ -179,6 +187,10 @@ export function Room({ code, nick, mode, onLeave }: Props) {
     )
   }
 
+  const selectedPeer =
+    selectedProfile && selectedProfile !== 'self'
+      ? (room.peers.find((p) => p.id === selectedProfile) ?? null)
+      : null
   const showingRemote = Boolean(spotlight && spotlightStream)
   const otherLive = liveRemotes.filter((p) => p.id !== spotlight?.id)
   const resolution =
@@ -428,25 +440,67 @@ export function Room({ code, nick, mode, onLeave }: Props) {
             </div>
             <ul className="people">
               <li>
-                <span className={`dot${room.localLive ? ' live' : ' on'}`} />
-                <span className="who">{nick} (você)</span>
-                <span className="hud">{room.localLive ? 'Ao vivo' : 'Na sala'}</span>
+                <button
+                  type="button"
+                  className="person"
+                  onClick={() => setSelectedProfile('self')}
+                  aria-label={`Ver seu perfil`}
+                >
+                  {discordProfile?.avatarUrl ? (
+                    <img
+                      className="avatar"
+                      src={discordProfile.avatarUrl}
+                      alt=""
+                      width={28}
+                      height={28}
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className={`dot${room.localLive ? ' live' : ' on'}`} />
+                  )}
+                  <span className="who">{nick} (você)</span>
+                  <span className="hud">{room.localLive ? 'Ao vivo' : 'Na sala'}</span>
+                </button>
               </li>
-              {room.peers.map((p) => (
+              {room.peers.map((p: PeerInfo) => (
                 <li key={p.id}>
-                  <span className={`dot${p.live ? ' live' : ' on'}`} />
-                  <span className="who">{p.nick}</span>
-                  <span className="hud">{p.live ? 'Ao vivo' : 'Na sala'}</span>
+                  <button
+                    type="button"
+                    className="person"
+                    onClick={() => setSelectedProfile(p.id)}
+                    aria-label={`Ver perfil de ${p.nick}`}
+                  >
+                    {p.profile?.avatarUrl ? (
+                      <img
+                        className="avatar"
+                        src={p.profile.avatarUrl}
+                        alt=""
+                        width={28}
+                        height={28}
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span className={`dot${p.live ? ' live' : ' on'}`} />
+                    )}
+                    <span className="who">{p.nick}</span>
+                    <span className="hud">{p.live ? 'Ao vivo' : 'Na sala'}</span>
+                  </button>
                 </li>
               ))}
               {room.peers.length === 0 && (
                 <li>
-                  <span className="dot" />
-                  <span className="who waiting">Esperando entrar</span>
-                  <span className="hud">—</span>
+                  <span className="person waiting-row">
+                    <span className="dot" />
+                    <span className="who waiting">Esperando entrar</span>
+                    <span className="hud">—</span>
+                  </span>
                 </li>
               )}
             </ul>
+            <p className="hint people-hint">
+              Toque num nome para ver o perfil do Discord, quando a pessoa
+              conectou.
+            </p>
           </section>
 
           <section>
@@ -523,6 +577,22 @@ export function Room({ code, nick, mode, onLeave }: Props) {
           </div>
         </aside>
       </div>
+      {selectedProfile === 'self' ? (
+        <ProfileCard
+          nick={nick}
+          profile={discordProfile}
+          live={room.localLive}
+          isSelf
+          onClose={() => setSelectedProfile(null)}
+        />
+      ) : selectedPeer ? (
+        <ProfileCard
+          nick={selectedPeer.nick}
+          profile={selectedPeer.profile}
+          live={selectedPeer.live}
+          onClose={() => setSelectedProfile(null)}
+        />
+      ) : null}
     </main>
   )
 }

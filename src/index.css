@@ -1080,3 +1080,196 @@ button {
     right: 12px;
   }
 }
+
+/* ---------- login opcional com Discord e cartão de perfil ---------- */
+
+.nick-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.nick-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.discord-btn {
+  flex: none;
+  padding: 10px 14px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.discord-hint {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.discord-connected {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  padding: 12px;
+  background: var(--panel);
+}
+
+.discord-who {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.discord-who strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.avatar {
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  background: var(--panel);
+}
+
+.people li {
+  padding: 0;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 6px;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+
+button.person:hover {
+  background: var(--panel);
+}
+
+.people-hint {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.profile-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.profile-card {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100svh - 32px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.profile-banner {
+  position: relative;
+  aspect-ratio: 420 / 150;
+  background: #232428;
+  overflow: hidden;
+}
+
+.profile-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.profile-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: rgba(11, 11, 12, 0.82);
+  color: var(--ink);
+}
+
+.profile-body {
+  padding: 0 22px 24px;
+}
+
+.profile-avatar {
+  width: 76px;
+  height: 76px;
+  margin-top: -38px;
+  border: 5px solid var(--panel);
+  border-radius: 50%;
+  object-fit: cover;
+  background: #232428;
+  position: relative;
+}
+
+.profile-avatar-empty {
+  display: grid;
+  place-items: center;
+  font-size: 30px;
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.profile-body h2 {
+  margin: 14px 0 2px;
+  font-size: 24px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.profile-username {
+  margin: 0 0 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.profile-note {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+@media (max-width: 620px) {
+  .nick-row {
+    flex-direction: column;
+  }
+
+  .discord-btn {
+    width: 100%;
+  }
+
+  .discord-connected {
+    flex-wrap: wrap;
+  }
+
+  .discord-connected .discord-btn {
+    width: 100%;
+  }
+}

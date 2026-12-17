@@ -1,8 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { About } from './components/About'
 import { Home } from './components/Home'
 import { Room } from './components/Room'
-import { isConfigured, isValidRoomCode, normalizeRoomCode } from './lib/screen'
+import {
+  fetchDiscordProfile,
+  isDiscordUser,
+  mergeProfiles,
+  profileFromUser,
+  type DiscordProfile,
+} from './lib/discord'
+import {
+  getSupabase,
+  isConfigured,
+  isValidRoomCode,
+  normalizeRoomCode,
+} from './lib/screen'
 
 interface Session {
   code: string
@@ -78,6 +90,56 @@ export default function App() {
   const [initialCode, setInitialCode] = useState(codeFromPath)
   const [initialError, setInitialError] = useState(invalidLinkError)
   const [about, setAbout] = useState(() => window.location.pathname === '/sobre')
+  const [discordProfile, setDiscordProfile] = useState<DiscordProfile | null>(null)
+  const profileForUser = useRef<string | null>(null)
+
+  /* Login com Discord é opcional e acontece antes da sala. O perfil
+     fica só em memória aqui e na presença da sala; nada vai para o
+     banco. Sessão anônima (só nick) não gera perfil nenhum. */
+  useEffect(() => {
+    if (!isConfigured) return
+    const supabase = getSupabase()
+    let cancelled = false
+
+    async function applySession(
+      authSession: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'],
+    ) {
+      const user = authSession?.user
+      if (!user || !isDiscordUser(user)) {
+        profileForUser.current = null
+        if (!cancelled) setDiscordProfile(null)
+        return
+      }
+      const base = profileFromUser(user)
+      if (!cancelled) {
+        /* getSession e o evento inicial podem chegar em qualquer ordem;
+           nunca sobrescreve banner já buscado com o perfil básico */
+        setDiscordProfile((current) =>
+          current && profileForUser.current === user.id
+            ? mergeProfiles(base, current)
+            : base,
+        )
+      }
+      /* banner e cor atuais vêm da API do Discord com o token da
+         própria pessoa, uma vez por login, só em memória */
+      if (authSession?.provider_token && profileForUser.current !== user.id) {
+        profileForUser.current = user.id
+        const fresh = await fetchDiscordProfile(authSession.provider_token)
+        if (!cancelled && fresh && profileForUser.current === user.id) {
+          setDiscordProfile((current) => mergeProfiles(current ?? base, fresh))
+        }
+      }
+    }
+
+    void supabase.auth.getSession().then(({ data }) => applySession(data.session))
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, authSession) => {
+      void applySession(authSession)
+    })
+    return () => {
+      cancelled = true
+      listener.subscription.unsubscribe()
+    }
+  }, [])
 
   const enter = useCallback((code: string, nick: string, mode: 'create' | 'join') => {
     sessionSet(`screen:joined:${code}`, nick)
@@ -130,12 +192,18 @@ export default function App() {
           code={session.code}
           nick={session.nick}
           mode={session.mode}
+          discordProfile={discordProfile}
           onLeave={leave}
         />
       ) : about ? (
         <About onBack={leave} />
       ) : (
-        <Home initialCode={initialCode} initialError={initialError} onEnter={enter} />
+        <Home
+          initialCode={initialCode}
+          initialError={initialError}
+          discordProfile={discordProfile}
+          onEnter={enter}
+        />
       )}
     </>
   )

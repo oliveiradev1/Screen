@@ -1,0 +1,222 @@
+import type { Session, User } from '@supabase/supabase-js'
+import { getSupabase, supabaseKey, supabaseUrl } from './screen'
+
+/* Perfil público do Discord que viaja só na presença efêmera da sala.
+   Nada disto é gravado em tabela nenhuma: quando a pessoa sai, some.
+   O token do Discord nunca entra aqui nem é enviado aos outros. */
+export interface DiscordProfile {
+  displayName: string
+  username: string | null
+  avatarUrl: string | null
+  bannerUrl: string | null
+  accentColor: string | null
+}
+
+const CDN = 'https://cdn.discordapp.com'
+
+function cleanText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null
+  const text = value.trim().slice(0, max)
+  return text ? text : null
+}
+
+/* Presença de outra pessoa é dado não confiável: só aceita imagem do
+   CDN do Discord, nos formatos de avatar, banner e avatar padrão. */
+function cleanDiscordImage(value: unknown, kind: 'avatars' | 'banners'): string | null {
+  if (typeof value !== 'string' || value.length > 300) return null
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || url.hostname !== 'cdn.discordapp.com') return null
+  const path = url.pathname
+  const userImage = new RegExp(
+    `^/${kind}/\\d{5,25}/[A-Za-z0-9_]+\\.(png|jpg|jpeg|webp|gif)$`,
+  )
+  const defaultAvatar = /^\/embed\/avatars\/[0-5]\.png$/
+  if (!userImage.test(path) && !(kind === 'avatars' && defaultAvatar.test(path))) {
+    return null
+  }
+  const size = url.searchParams.get('size')
+  const cleanSize =
+    size && /^(16|32|64|128|256|512|1024|2048|4096)$/.test(size) ? `?size=${size}` : ''
+  return `${CDN}${path}${cleanSize}`
+}
+
+function cleanAccentColor(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffff) {
+    return `#${value.toString(16).padStart(6, '0')}`
+  }
+  if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim())) {
+    return value.trim().toLowerCase()
+  }
+  return null
+}
+
+/* Valida um perfil vindo da presença ou da sinalização de outra pessoa. */
+export function sanitizeDiscordProfile(raw: unknown): DiscordProfile | null {
+  if (!raw || typeof raw !== 'object') return null
+  const data = raw as Record<string, unknown>
+  const displayName = cleanText(data.displayName, 64)
+  if (!displayName) return null
+  return {
+    displayName,
+    username: cleanText(data.username, 64),
+    avatarUrl: cleanDiscordImage(data.avatarUrl, 'avatars'),
+    bannerUrl: cleanDiscordImage(data.bannerUrl, 'banners'),
+    accentColor: cleanAccentColor(data.accentColor),
+  }
+}
+
+function imageFromHash(
+  kind: 'avatars' | 'banners',
+  userId: string | null,
+  hash: unknown,
+  size: number,
+): string | null {
+  if (!userId || !/^\d{5,25}$/.test(userId)) return null
+  if (typeof hash !== 'string' || !/^[A-Za-z0-9_]+$/.test(hash)) return null
+  const ext = hash.startsWith('a_') ? 'gif' : 'png'
+  return `${CDN}/${kind}/${userId}/${hash}.${ext}?size=${size}`
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+}
+
+export function isDiscordUser(user: User | null | undefined): boolean {
+  if (!user || user.is_anonymous) return false
+  const app = asRecord(user.app_metadata)
+  if (app.provider === 'discord') return true
+  if (Array.isArray(app.providers) && app.providers.includes('discord')) return true
+  return Boolean(user.identities?.some((identity) => identity.provider === 'discord'))
+}
+
+/* O Supabase entrega nome e avatar nos metadados. Banner e cor podem
+   vir nos claims da identidade ou só na API do Discord; lemos os dois
+   lugares sem presumir um formato único. */
+export function profileFromUser(user: User): DiscordProfile | null {
+  const meta = asRecord(user.user_metadata)
+  const identity = user.identities?.find((item) => item.provider === 'discord')
+  const identityData = asRecord(identity?.identity_data)
+  const customClaims = asRecord(meta.custom_claims ?? identityData.custom_claims)
+  const sources = [meta, identityData, customClaims]
+
+  const pick = (...keys: string[]): unknown => {
+    for (const source of sources) {
+      for (const key of keys) {
+        if (source[key] != null && source[key] !== '') return source[key]
+      }
+    }
+    return null
+  }
+
+  const discordId = cleanText(
+    pick('provider_id', 'sub') ?? identity?.id ?? null,
+    25,
+  )
+  const displayName = cleanText(
+    pick('global_name', 'full_name', 'name', 'display_name', 'user_name', 'preferred_username', 'username'),
+    64,
+  )
+  if (!displayName) return null
+
+  const avatarUrl =
+    cleanDiscordImage(pick('avatar_url', 'picture'), 'avatars') ??
+    imageFromHash('avatars', discordId, pick('avatar'), 256)
+  const bannerUrl =
+    cleanDiscordImage(pick('banner_url'), 'banners') ??
+    imageFromHash('banners', discordId, pick('banner'), 512)
+
+  return sanitizeDiscordProfile({
+    displayName,
+    username: cleanText(pick('username', 'user_name', 'preferred_username'), 64),
+    avatarUrl,
+    bannerUrl,
+    accentColor: cleanAccentColor(pick('accent_color', 'accentColor', 'banner_color')),
+  })
+}
+
+/* Busca banner e cor atuais direto no Discord com o token da própria
+   pessoa. O token vai só para discord.com, fica em memória e nunca é
+   transmitido para a sala nem gravado por código nosso. */
+export async function fetchDiscordProfile(
+  providerToken: string,
+): Promise<DiscordProfile | null> {
+  try {
+    const res = await fetch('https://discord.com/api/users/@me', {
+      headers: { Authorization: `Bearer ${providerToken}` },
+    })
+    if (!res.ok) return null
+    const data = asRecord(await res.json())
+    const id = cleanText(data.id, 25)
+    const displayName = cleanText(data.global_name ?? data.username, 64)
+    if (!displayName) return null
+    return sanitizeDiscordProfile({
+      displayName,
+      username: cleanText(data.username, 64),
+      avatarUrl: imageFromHash('avatars', id, data.avatar, 256),
+      bannerUrl: imageFromHash('banners', id, data.banner, 512),
+      accentColor: cleanAccentColor(data.accent_color ?? data.banner_color),
+    })
+  } catch {
+    return null
+  }
+}
+
+export function mergeProfiles(
+  base: DiscordProfile | null,
+  fresh: DiscordProfile | null,
+): DiscordProfile | null {
+  if (!fresh) return base
+  if (!base) return fresh
+  return {
+    displayName: fresh.displayName || base.displayName,
+    username: fresh.username ?? base.username,
+    avatarUrl: fresh.avatarUrl ?? base.avatarUrl,
+    bannerUrl: fresh.bannerUrl ?? base.bannerUrl,
+    accentColor: fresh.accentColor ?? base.accentColor,
+  }
+}
+
+/* O endpoint público de configurações diz quais provedores estão
+   ligados. Sem isto, clicar com o provedor desligado jogaria a pessoa
+   numa página de erro do Supabase em vez de avisar aqui. */
+export async function isDiscordProviderEnabled(): Promise<boolean> {
+  if (!supabaseUrl || !supabaseKey) return false
+  try {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 5000)
+    const res = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+      headers: { apikey: supabaseKey },
+      signal: controller.signal,
+    }).finally(() => window.clearTimeout(timer))
+    if (!res.ok) return false
+    const settings = asRecord(await res.json())
+    const external = asRecord(settings.external)
+    return external.discord === true
+  } catch {
+    return false
+  }
+}
+
+export async function signInWithDiscord(redirectTo: string): Promise<string | null> {
+  const supabase = getSupabase()
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'discord',
+    options: {
+      redirectTo,
+      /* escopo mínimo: só identificação pública do perfil */
+      scopes: 'identify',
+    },
+  })
+  return error ? error.message : null
+}
+
+export async function signOutDiscord(): Promise<void> {
+  await getSupabase().auth.signOut()
+}
+
+export type { Session }

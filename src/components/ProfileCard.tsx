@@ -1,0 +1,101 @@
+import { useEffect } from 'react'
+import { X } from 'lucide-react'
+import type { DiscordProfile } from '../lib/discord'
+
+interface Props {
+  nick: string
+  profile: DiscordProfile | null
+  live: boolean
+  isSelf?: boolean
+  onClose: () => void
+}
+
+/* Cartão de perfil de quem está na sala. Os dados vêm só da presença
+   efêmera e já chegam validados: imagem só do CDN do Discord e texto
+   escapado pelo React. Quem entrou só com nick vê o cartão simples. */
+export function ProfileCard({ nick, profile, live, isSelf, onClose }: Props) {
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const displayName = profile?.displayName ?? nick
+
+  return (
+    <div
+      className="profile-overlay"
+      role="presentation"
+      onClick={onClose}
+    >
+      <div
+        className="profile-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Perfil de ${displayName}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div
+          className="profile-banner"
+          style={
+            !profile?.bannerUrl && profile?.accentColor
+              ? { background: profile.accentColor }
+              : undefined
+          }
+        >
+          {profile?.bannerUrl && (
+            <img
+              src={profile.bannerUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+            />
+          )}
+          <button
+            type="button"
+            className="profile-close"
+            aria-label="Fechar perfil"
+            onClick={onClose}
+            autoFocus
+          >
+            <X size={17} aria-hidden />
+          </button>
+        </div>
+
+        <div className="profile-body">
+          {profile?.avatarUrl ? (
+            <img
+              className="profile-avatar"
+              src={profile.avatarUrl}
+              alt=""
+              width={76}
+              height={76}
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <span className="profile-avatar profile-avatar-empty" aria-hidden>
+              {displayName.slice(0, 1).toUpperCase()}
+            </span>
+          )}
+          <h2>
+            {displayName}
+            {isSelf ? ' (você)' : ''}
+          </h2>
+          {profile?.username && <p className="profile-username">@{profile.username}</p>}
+          <p className="hud">{live ? 'Ao vivo agora' : 'Na sala'}</p>
+          {profile ? (
+            <p className="profile-note">
+              Perfil do Discord, mostrado só enquanto a pessoa está na sala.
+              Nada fica salvo.
+            </p>
+          ) : (
+            <p className="profile-note">
+              Entrou só com nick, sem conectar o Discord.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

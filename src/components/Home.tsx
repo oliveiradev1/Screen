@@ -1,5 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, MonitorUp } from 'lucide-react'
+import { ArrowRight, LogOut, MonitorUp } from 'lucide-react'
+import {
+  isDiscordProviderEnabled,
+  signInWithDiscord,
+  signOutDiscord,
+  type DiscordProfile,
+} from '../lib/discord'
 import {
   generateRoomCode,
   isConfigured,
@@ -10,21 +16,103 @@ import {
 interface Props {
   initialCode: string
   initialError?: string | null
+  discordProfile: DiscordProfile | null
   onEnter: (code: string, nick: string, mode: 'create' | 'join') => void
 }
 
-export function Home({ initialCode, initialError, onEnter }: Props) {
-  const [nick, setNick] = useState(() => {
+const LOGIN_PENDING_KEY = 'screen:discord-login-pending'
+
+function oauthErrorFromUrl(): string | null {
+  try {
+    const params = new URLSearchParams(
+      window.location.search || window.location.hash.replace(/^#/, ''),
+    )
+    const description = params.get('error_description') ?? params.get('error')
+    if (!description) return null
+    window.history.replaceState(null, '', window.location.pathname)
+    return 'O login com Discord não foi concluído. Dá para tentar de novo ou entrar só com nick.'
+  } catch {
+    return null
+  }
+}
+
+export function Home({ initialCode, initialError, discordProfile, onEnter }: Props) {
+  const [savedNick] = useState(() => {
     try {
       return localStorage.getItem('screen:nick') ?? ''
     } catch {
       return ''
     }
   })
+  const [typedNick, setTypedNick] = useState<string | null>(null)
   const [code, setCode] = useState(initialCode)
-  const [error, setError] = useState<string | null>(initialError ?? null)
+  const [error, setError] = useState<string | null>(
+    () => initialError ?? oauthErrorFromUrl(),
+  )
+  const [discordBusy, setDiscordBusy] = useState(false)
+  const [loginPending] = useState(() => {
+    try {
+      const pending = sessionStorage.getItem(LOGIN_PENDING_KEY) === '1'
+      if (pending) sessionStorage.removeItem(LOGIN_PENDING_KEY)
+      return pending
+    } catch {
+      return false
+    }
+  })
 
+  /* Voltando do login com Discord, o nick vem preenchido com o nome
+     de lá. A pessoa pode trocar antes de entrar. Sem login novo, um
+     nick já salvo continua valendo. */
+  const nick =
+    typedNick ??
+    (discordProfile && (loginPending || !savedNick.trim())
+      ? discordProfile.displayName.slice(0, 24)
+      : savedNick)
   const cleanNick = nick.trim().slice(0, 24)
+
+  async function loginDiscord() {
+    if (discordBusy) return
+    setDiscordBusy(true)
+    setError(null)
+    try {
+      const enabled = await isDiscordProviderEnabled()
+      if (!enabled) {
+        setError(
+          'O login com Discord ainda não foi ligado neste Screen. Dá para entrar só com nick normalmente; quem mantém o site precisa habilitar o provedor Discord no Supabase.',
+        )
+        return
+      }
+      try {
+        sessionStorage.setItem(LOGIN_PENDING_KEY, '1')
+      } catch {
+        /* sem armazenamento, o nick só não vem preenchido sozinho */
+      }
+      const normalized = normalizeRoomCode(code)
+      const redirectTo = isValidRoomCode(normalized)
+        ? `${window.location.origin}/s/${normalized}`
+        : `${window.location.origin}/`
+      const message = await signInWithDiscord(redirectTo)
+      if (message) {
+        setError(
+          'Não consegui abrir o login com Discord. Dá para tentar de novo ou entrar só com nick.',
+        )
+      }
+    } finally {
+      setDiscordBusy(false)
+    }
+  }
+
+  async function logoutDiscord() {
+    if (discordBusy) return
+    setDiscordBusy(true)
+    try {
+      await signOutDiscord()
+    } catch {
+      /* sair do Discord é opcional; a entrada por nick segue igual */
+    } finally {
+      setDiscordBusy(false)
+    }
+  }
 
   function requireNick(): boolean {
     if (!cleanNick) {
@@ -68,7 +156,7 @@ export function Home({ initialCode, initialError, onEnter }: Props) {
             <p className="lede">
               Crie uma sala, mande o link no Discord e transmita tela e áudio
               em <strong>1080p ou mais</strong>, de navegador para navegador.
-              Sem cadastro, sem chat, sem câmera. A voz continua onde já está.
+              Cadastro opcional, sem chat, sem câmera. A voz continua onde já está.
             </p>
           </div>
         </section>
@@ -83,15 +171,64 @@ export function Home({ initialCode, initialError, onEnter }: Props) {
               <label className="hud" htmlFor="nick">
                 Nick
               </label>
-              <input
-                id="nick"
-                value={nick}
-                onChange={(e) => setNick(e.target.value)}
-                placeholder="Ex.: Oli"
-                maxLength={24}
-                autoComplete="nickname"
-                autoFocus={Boolean(initialCode)}
-              />
+              <div className="nick-row">
+                <input
+                  id="nick"
+                  value={nick}
+                  onChange={(e) => setTypedNick(e.target.value)}
+                  placeholder="Ex.: Oli"
+                  maxLength={24}
+                  autoComplete="nickname"
+                  autoFocus={Boolean(initialCode)}
+                />
+                {!discordProfile && (
+                  <button
+                    type="button"
+                    className="btn ghost discord-btn"
+                    onClick={() => void loginDiscord()}
+                    disabled={!isConfigured || discordBusy}
+                  >
+                    {discordBusy ? 'Abrindo o Discord…' : 'Entrar com Discord'}
+                  </button>
+                )}
+              </div>
+              {discordProfile ? (
+                <div className="discord-connected">
+                  {discordProfile.avatarUrl && (
+                    <img
+                      className="avatar"
+                      src={discordProfile.avatarUrl}
+                      alt=""
+                      width={34}
+                      height={34}
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
+                  <div className="discord-who">
+                    <strong>{discordProfile.displayName}</strong>
+                    <span className="hud">
+                      {discordProfile.username
+                        ? `@${discordProfile.username} · Discord conectado`
+                        : 'Discord conectado'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn ghost discord-btn"
+                    onClick={() => void logoutDiscord()}
+                    disabled={discordBusy}
+                  >
+                    <LogOut size={15} aria-hidden />
+                    Usar só nick
+                  </button>
+                </div>
+              ) : (
+                <p className="hint discord-hint">
+                  Login opcional. Com Discord, seu avatar e banner aparecem
+                  ao clicar no seu nome na sala. Nada do perfil fica salvo
+                  no banco; sem login, entra só com nick.
+                </p>
+              )}
             </div>
           </section>
 

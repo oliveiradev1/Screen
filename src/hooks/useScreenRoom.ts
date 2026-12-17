@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import {
+  sanitizeDiscordProfile,
+  type DiscordProfile,
+} from '../lib/discord'
+import {
   fetchIceServers,
   getSupabase,
   qualityById,
@@ -21,6 +25,8 @@ export interface PeerInfo {
   nick: string
   live: boolean
   hasAudio: boolean
+  /* perfil do Discord só na presença efêmera; null = entrou só com nick */
+  profile: DiscordProfile | null
 }
 
 export interface StreamStats {
@@ -33,8 +39,21 @@ export interface StreamStats {
 }
 
 type Signal =
-  | { type: 'hello'; from: string; nick: string; live: boolean }
-  | { type: 'stream-state'; from: string; nick: string; live: boolean; hasAudio: boolean }
+  | {
+      type: 'hello'
+      from: string
+      nick: string
+      live: boolean
+      profile?: DiscordProfile | null
+    }
+  | {
+      type: 'stream-state'
+      from: string
+      nick: string
+      live: boolean
+      hasAudio: boolean
+      profile?: DiscordProfile | null
+    }
   | { type: 'offer' | 'answer'; from: string; to: string; description: RTCSessionDescriptionInit }
   | { type: 'ice'; from: string; to: string; candidate: RTCIceCandidateInit }
   | { type: 'bye'; from: string }
@@ -57,7 +76,12 @@ const EMPTY_STATS: StreamStats = {
   rttMs: null,
 }
 
-export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join') {
+export function useScreenRoom(
+  code: string,
+  nick: string,
+  mode: 'create' | 'join',
+  discordProfile: DiscordProfile | null = null,
+) {
   const [phase, setPhase] = useState<Phase>('joining')
   const [error, setError] = useState<string | null>(null)
   const [peers, setPeers] = useState<PeerInfo[]>([])
@@ -82,6 +106,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
   const statsPrevRef = useRef<{ bytes: number; at: number } | null>(null)
   const startingShareRef = useRef(false)
   const phaseRef = useRef<Phase>('joining')
+  const profileRef = useRef<DiscordProfile | null>(sanitizeDiscordProfile(discordProfile))
 
   const syncPeers = useCallback(() => {
     setPeers([...peersRef.current.values()])
@@ -94,6 +119,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
         nick: 'Alguém',
         live: false,
         hasAudio: false,
+        profile: null,
         ...current,
         ...info,
       })
@@ -130,6 +156,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       nick,
       live: localLiveRef.current,
       hasAudio: Boolean(stream?.getAudioTracks().length),
+      profile: profileRef.current,
     })
   }, [nick, sendSignal])
 
@@ -138,8 +165,22 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       peerId: myId.current,
       nick,
       live: localLiveRef.current,
+      profile: profileRef.current,
     })
   }, [nick])
+
+  /* O perfil do Discord pode terminar de carregar depois de entrar na
+     sala (banner vem de uma busca separada). Quando ele muda, só
+     reanuncia presença e estado; não reinicia sala nem conexão. */
+  useEffect(() => {
+    const next = sanitizeDiscordProfile(discordProfile)
+    const changed = JSON.stringify(next) !== JSON.stringify(profileRef.current)
+    profileRef.current = next
+    if (changed && channelRef.current && phaseRef.current === 'ready') {
+      trackPresence()
+      sendStreamState()
+    }
+  }, [discordProfile, sendStreamState, trackPresence])
 
   const refreshConnection = useCallback(() => {
     const states = [...connsRef.current.values()].map((c) => c.pc.connectionState)
@@ -421,7 +462,12 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     async (signal: Signal) => {
       if (signal.from === myId.current) return
       if (signal.type === 'hello') {
-        upsertPeer({ id: signal.from, nick: signal.nick, live: signal.live })
+        upsertPeer({
+          id: signal.from,
+          nick: String(signal.nick ?? 'Alguém').slice(0, 24),
+          live: Boolean(signal.live),
+          profile: sanitizeDiscordProfile(signal.profile),
+        })
         sendStreamState()
         if (localLiveRef.current) await attachLocalTracks(signal.from)
         return
@@ -429,9 +475,10 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       if (signal.type === 'stream-state') {
         upsertPeer({
           id: signal.from,
-          nick: signal.nick,
-          live: signal.live,
-          hasAudio: signal.hasAudio,
+          nick: String(signal.nick ?? 'Alguém').slice(0, 24),
+          live: Boolean(signal.live),
+          hasAudio: Boolean(signal.hasAudio),
+          profile: sanitizeDiscordProfile(signal.profile),
         })
         return
       }
@@ -809,7 +856,12 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
         void handleSignal(payload as Signal)
       })
       channel.on('presence', { event: 'sync' }, () => {
-        const state = channel.presenceState<{ peerId: string; nick: string; live: boolean }>()
+        const state = channel.presenceState<{
+          peerId: string
+          nick: string
+          live: boolean
+          profile?: DiscordProfile | null
+        }>()
         const others = Object.values(state)
           .flat()
           .filter((p) => p.peerId !== myId.current)
@@ -817,13 +869,19 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
 
         for (const other of others) {
           const isNew = !peersRef.current.has(other.peerId)
-          upsertPeer({ id: other.peerId, nick: other.nick, live: other.live })
+          upsertPeer({
+            id: other.peerId,
+            nick: String(other.nick ?? 'Alguém').slice(0, 24),
+            live: Boolean(other.live),
+            profile: sanitizeDiscordProfile(other.profile),
+          })
           if (isNew) {
             sendSignal({
               type: 'hello',
               from: myId.current,
               nick,
               live: localLiveRef.current,
+              profile: profileRef.current,
             })
             if (localLiveRef.current) void attachLocalTracks(other.peerId)
           }
@@ -851,6 +909,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
               from: myId.current,
               nick,
               live: localLiveRef.current,
+              profile: profileRef.current,
             })
             sendStreamState()
             if (localLiveRef.current) void attachLocalTracks()

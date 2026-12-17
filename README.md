@@ -4,7 +4,7 @@ Transmissão privada de tela e áudio para até quatro pessoas, direto do navega
 
 Abrir. Criar sala. Compartilhar o link. Transmitir. Assistir.
 
-Sem cadastro, sem chat, sem microfone, sem câmera e sem mensalidade. A conversa por voz continua no Discord; o Screen faz uma coisa só, compartilhar a tela com a melhor qualidade que o equipamento e a conexão sustentarem.
+Cadastro opcional (login com Discord, só para mostrar o perfil na sala), sem chat, sem microfone, sem câmera e sem mensalidade. A conversa por voz continua no Discord; o Screen faz uma coisa só, compartilhar a tela com a melhor qualidade que o equipamento e a conexão sustentarem.
 
 ## Como funciona
 
@@ -12,6 +12,7 @@ Sem cadastro, sem chat, sem microfone, sem câmera e sem mensalidade. A conversa
 - O Supabase cuida apenas da **sinalização**: presença na sala e a troca de SDP/ICE para os navegadores se encontrarem.
 - Cada sala tem um código aleatório de 16 símbolos (cerca de 80 bits) e **limite rígido de 4 pessoas**, aplicado no banco de dados.
 - Quem sai da sala some dela em segundos; salas vazias são apagadas. Não há histórico.
+- **Login com Discord é opcional.** Quem entra só com nick usa o Screen igual. Quem conecta o Discord tem avatar, banner e nome de exibição mostrados ao clicar no nome na lista de pessoas. O perfil viaja só na presença efêmera da sala: não é gravado em tabela nenhuma e some quando a pessoa sai. O token do Discord nunca é enviado aos outros participantes.
 
 ## Qualidade
 
@@ -64,6 +65,28 @@ Para testar com outra pessoa, o site precisa estar em HTTPS (o navegador só cap
 2. Em **Settings > Environment Variables**, adicione `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY`.
 3. Deploy. O `vercel.json` já cuida do build, das rotas da SPA (`/s/CODIGO`) e dos cabeçalhos de segurança.
 
+## Login opcional com Discord
+
+O botão **Entrar com Discord** fica ao lado do campo de nick. Ele usa o provedor Discord do Supabase Auth, com escopo mínimo de identificação (`identify`). Sem o provedor habilitado, o botão avisa que o login ainda não foi ligado e a entrada só com nick continua funcionando.
+
+Para ligar de verdade, uma vez só:
+
+1. No [Discord Developer Portal](https://discord.com/developers/applications), clique em **New Application**, dê um nome (ex.: Screen) e crie.
+2. No Supabase, abra **Authentication > Sign In / Providers > Discord** e copie a **Callback URL** mostrada ali. Ela tem o formato `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. De volta ao Discord Developer Portal, abra o aplicativo, vá em **OAuth2 > Redirects**, clique em **Add Redirect**, cole a Callback URL do Supabase e salve.
+4. Ainda em **OAuth2**, copie o **Client ID** e o **Client Secret** (em **Client information**; se o secret não estiver visível, use **Reset Secret** e copie na hora).
+5. No Supabase, em **Authentication > Sign In / Providers > Discord**, ligue **Discord Enabled**, cole Client ID e Client Secret e salve. O secret fica só no Supabase: nunca no frontend, em variável `VITE_`, em print ou em chat.
+6. No Supabase, em **Authentication > URL Configuration**, cadastre para onde o login pode voltar:
+   - **Site URL:** `https://usescreen.vercel.app`
+   - **Redirect URLs:** `https://usescreen.vercel.app/**` e, para desenvolvimento local, `http://localhost:5173/**`
+7. Abra o site, clique em **Entrar com Discord** e autorize. O nick vem preenchido com o nome do Discord e pode ser trocado antes de entrar na sala. Na home, **Usar só nick** desconecta o Discord sem apagar sala de ninguém.
+
+Observações honestas:
+
+- O Screen pede só o escopo `identify`. Dependendo da configuração do provedor no Supabase, a tela de autorização do Discord pode mencionar também o e-mail da conta; o Screen não usa nem mostra e-mail de ninguém na sala.
+- Banner e cor de destaque são buscados na API do Discord com o token da própria pessoa, só em memória, para montar o cartão de perfil. Se a pessoa não tiver banner, o cartão usa a cor de destaque ou um fundo neutro.
+- Quem já está numa sala não troca de identidade no meio: o login acontece na página inicial, antes de entrar.
+
 ## Relay (TURN) para redes com CGNAT
 
 Muita operadora brasileira usa CGNAT, e aí a conexão direta entre os navegadores não fecha. Para esses casos o Screen usa o TURN da Cloudflare como relay: a mídia continua criptografada de ponta a ponta (DTLS-SRTP), o relay só encaminha pacotes.
@@ -94,7 +117,7 @@ Depois de cadastrar ou trocar variável na Vercel, faça um novo deploy para a f
 - Limite de 4 participantes aplicado no banco, com trava contra entradas simultâneas.
 - Canal de sinalização privado: só membros atuais da sala enviam e recebem, via RLS em `realtime.messages`.
 - Nenhuma chave secreta no frontend; tabelas sem acesso direto pela API.
-- Nenhum armazenamento de áudio, vídeo ou histórico. Nick temporário, guardado só no navegador.
+- Nenhum armazenamento de áudio, vídeo ou histórico. Nick temporário, guardado só no navegador. Perfil do Discord (quando a pessoa conecta) só na presença efêmera da sala, sem tabela de perfil e sem token compartilhado.
 - Limpeza automática: membro sem sinal de vida por 45 segundos sai; sala vazia é apagada.
 
 ## Limitações conhecidas

@@ -20,9 +20,11 @@
   servidor (variáveis de ambiente da Vercel). A função `api/turn.js` valida
   o token do Supabase, confere se a pessoa é membro da sala e só então gera
   credenciais com validade de 24 horas. Estranho recebe 403.
-- **Nada fica salvo.** Sem histórico, sem gravação, sem cadastro. O nick é
-  temporário e fica só no navegador. Membro sem sinal de vida por 45
-  segundos sai da sala; sala vazia é apagada.
+- **Nada fica salvo.** Sem histórico e sem gravação. O nick é temporário
+  e fica só no navegador. O login com Discord é opcional: avatar, banner
+  e nome viajam só na presença efêmera da sala, sem tabela de perfil, e
+  o token do Discord nunca é enviado aos outros participantes. Membro
+  sem sinal de vida por 45 segundos sai da sala; sala vazia é apagada.
 - **Cabeçalhos de segurança** no `vercel.json`: `Referrer-Policy:
   no-referrer` (o código da sala não vaza para outros sites),
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` e
@@ -54,7 +56,10 @@
   mas uma instância pública pode querer um rate limit na frente.
 - O nick é texto livre de até 24 caracteres, exibido como texto (o React
   escapa o conteúdo). Não é identidade verificada: qualquer um pode usar
-  qualquer nick.
+  qualquer nick. O perfil do Discord exibido na sala vem da presença,
+  que é dado não confiável: URLs de avatar e banner só são aceitas do
+  CDN do Discord e os textos são escapados pelo React, mas um cliente
+  modificado poderia anunciar um perfil falso na própria presença.
 
 ## Reportar um problema
 
