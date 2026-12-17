@@ -98,7 +98,7 @@ O plano gratuito da Cloudflare Realtime inclui 1.000 GB de relay por mês, o que
 3. Na Vercel, no projeto, em **Settings > Environment Variables**, cadastre `TURN_KEY_ID` e `TURN_KEY_API_TOKEN` como **Sensitive**, para Production e Preview. Nunca mande o token por chat nem coloque no frontend.
 4. Faça um novo deploy.
 
-A função `api/turn.js` guarda a chave no servidor e só gera credenciais temporárias (24 horas) para quem já é membro da sala, validando o token do Supabase. Sem essas variáveis, o Screen tenta só com STUN público e avisa se a rede exigir relay.
+A função `api/turn.js` guarda a chave no servidor e só gera credenciais temporárias (6 horas, renovadas durante a sessão) para quem já é membro da sala, validando o token do Supabase. Sem essas variáveis, o Screen tenta só com STUN público e avisa se a rede exigir relay.
 
 ## Variáveis de ambiente (resumo)
 
@@ -134,9 +134,10 @@ Depois de cadastrar ou trocar variável na Vercel, faça um novo deploy para a f
 npm run dev     # desenvolvimento
 npm run build   # TypeScript + build de produção
 npm run lint    # oxlint
+npm test        # validação de sinalização, estabilidade e assinatura
 ```
 
-Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociação WebRTC (negociação perfeita, com troca de transmissor sem derrubar a conexão); `src/components/` tem a página inicial, a sala e a página "Como funciona" (`/sobre`); `api/turn.js` gera as credenciais do relay; `supabase/setup.sql` é todo o backend.
+Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociação WebRTC (negociação perfeita, com troca de transmissor sem derrubar a conexão); `src/lib/` tem validação de sinalização (`signal.ts`), identidade assinada (`identity.ts`), estabilidade (`stability.ts`) e perfil do Discord (`discord.ts`); `src/components/` tem a página inicial, a sala e a página "Como funciona" (`/sobre`); `api/turn.js` gera as credenciais do relay; `supabase/setup.sql` é todo o backend, incluindo as migrations incrementais em `supabase/` para quem já tinha uma instalação anterior.
 
 ## Segurança
 
