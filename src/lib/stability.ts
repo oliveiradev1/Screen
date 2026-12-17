@@ -52,28 +52,44 @@ export class PresenceGrace {
    Três leituras seguidas sem avanço de framesDecoded (ou de bytes,
    quando frames não vêm) com alguém ao vivo = congelou. */
 export class FrozenDetector {
-  private lastValue: number | null = null
+  private lastFrames: number | null = null
+  private lastBytes: number | null = null
   private stagnant = 0
 
   private threshold: number
 
-  constructor(threshold = 3) {
+  constructor(threshold = 5) {
     this.threshold = threshold
   }
 
-  /* true uma única vez quando o congelamento é confirmado. */
-  observe(value: number | null, live: boolean): boolean {
-    if (!live || value === null) {
-      this.lastValue = value
+  /* Tela estática não é congelamento: o codificador continua mandando
+     quadros de manutenção e bytes pingam. Só confirma congelamento
+     quando quadros E bytes ficam totalmente parados por várias
+     leituras seguidas (5 x 2s = 10s sem um byte sequer). */
+  observe(
+    frames: number | null,
+    bytes: number | null,
+    live: boolean,
+  ): boolean {
+    if (!live || (frames === null && bytes === null)) {
+      this.lastFrames = frames
+      this.lastBytes = bytes
       this.stagnant = 0
       return false
     }
-    if (this.lastValue !== null && value <= this.lastValue) {
+    const framesStuck =
+      frames === null ||
+      (this.lastFrames !== null && frames <= this.lastFrames)
+    const bytesStuck =
+      bytes === null || (this.lastBytes !== null && bytes <= this.lastBytes)
+    const hadBaseline = this.lastFrames !== null || this.lastBytes !== null
+    if (hadBaseline && framesStuck && bytesStuck) {
       this.stagnant += 1
     } else {
       this.stagnant = 0
     }
-    this.lastValue = value
+    this.lastFrames = frames
+    this.lastBytes = bytes
     if (this.stagnant >= this.threshold) {
       this.stagnant = 0
       return true

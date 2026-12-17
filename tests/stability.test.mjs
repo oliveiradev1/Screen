@@ -20,10 +20,37 @@ test('presença: conexão saudável ganha graça maior', () => {
 
 test('congelamento: quadros parados disparam uma vez', () => {
   const f = new FrozenDetector(3)
-  assert.equal(f.observe(100, true), false)
-  assert.equal(f.observe(100, true), false)
-  assert.equal(f.observe(100, true), false)
-  assert.equal(f.observe(100, true), true)
-  assert.equal(f.observe(200, true), false)
-  assert.equal(f.observe(200, false), false)
+  assert.equal(f.observe(100, 1000, true), false)
+  assert.equal(f.observe(100, 1000, true), false)
+  assert.equal(f.observe(100, 1000, true), false)
+  assert.equal(f.observe(100, 1000, true), true)
+  assert.equal(f.observe(200, 2000, true), false)
+  assert.equal(f.observe(200, 2000, false), false)
+})
+
+test('tela estática com bytes pingando não é congelamento', () => {
+  const f = new FrozenDetector(5)
+  let bytes = 1000
+  for (let i = 0; i < 20; i++) {
+    bytes += 120 // quadros de manutenção
+    assert.equal(f.observe(500, bytes, true), false)
+  }
+})
+
+test('frames parados com bytes subindo não congela; tudo parado congela e recupera', () => {
+  const f = new FrozenDetector(5)
+  let bytes = 0
+  for (let i = 0; i < 10; i++) { bytes += 500; assert.equal(f.observe(100, bytes, true), false) }
+  let frozen = false
+  for (let i = 0; i < 6; i++) frozen = f.observe(100, bytes, true) || frozen
+  assert.equal(frozen, true)
+  assert.equal(f.observe(300, bytes + 9000, true), false)
+})
+
+test('ausência temporária de estatísticas não congela', () => {
+  const f = new FrozenDetector(3)
+  assert.equal(f.observe(null, null, true), false)
+  assert.equal(f.observe(10, 100, true), false)
+  assert.equal(f.observe(null, null, true), false)
+  assert.equal(f.observe(10, 100, true), false)
 })

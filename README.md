@@ -117,8 +117,9 @@ Depois de cadastrar ou trocar variável na Vercel, faça um novo deploy para a f
 - Limite de 4 participantes aplicado no banco, com trava contra entradas simultâneas.
 - Canal de sinalização privado: só membros atuais da sala enviam e recebem, via RLS em `realtime.messages`.
 - Nenhuma chave secreta no frontend; tabelas sem acesso direto pela API.
-- Nenhum armazenamento de áudio, vídeo ou histórico. Nick temporário, guardado só no navegador. Perfil do Discord (quando a pessoa conecta) só na presença efêmera da sala, sem tabela de perfil e sem token compartilhado.
-- Limpeza automática: membro sem sinal de vida por 45 segundos sai; sala vazia é apagada.
+- Nenhum armazenamento de áudio, vídeo ou histórico. Enquanto a sala vive, o banco guarda temporariamente código da sala, UUID do membro, nick de exibição e chave pública de assinatura da sessão; tudo é apagado na limpeza. Perfil do Discord (quando a pessoa conecta) só na presença efêmera da sala, sem tabela de perfil e sem token compartilhado.
+- Sinalização assinada: cada evento é assinado com chave de sessão registrada no banco e vinculada ao usuário autenticado.
+- Limpeza automática: membro sem sinal de vida por 3 minutos sai; sala vazia há mais de 1 hora é apagada.
 
 ## Limitações conhecidas
 

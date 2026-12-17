@@ -40,11 +40,30 @@
   após uma queda longa, o heartbeat detecta e recoloca a pessoa na sala
   com a própria identidade autenticada, sem duplicar participação e sem
   assumir o lugar de outro.
-- **Nada fica salvo.** Sem histórico e sem gravação. O nick é temporário
-  e fica só no navegador. O login com Discord é opcional: avatar, banner
-  e nome viajam só na presença efêmera da sala, sem tabela de perfil, e
-  o token do Discord nunca é enviado aos outros participantes. Membro
-  sem sinal de vida por 45 segundos sai da sala; sala vazia é apagada.
+- **Sem histórico e sem gravação.** O que existe no banco enquanto a
+  sala vive: o código da sala, e por membro o UUID autenticado, o
+  **nick** (texto de exibição, até 24 caracteres, guardado
+  temporariamente na tabela `screen_members`), horários de entrada e
+  último sinal de vida, e a chave pública de assinatura da sessão.
+  Membro sem sinal de vida por 3 minutos é removido; sala vazia há
+  mais de 1 hora é apagada, levando membros e chaves junto. Nada disso
+  vira histórico.
+- **Presença e Discord.** Nick, estado ao vivo e, se a pessoa logar com
+  Discord, nome, avatar, banner e cor de destaque viajam na presença
+  efêmera do Supabase Realtime, só para os membros da sala, e somem ao
+  sair. Perfil do Discord não é gravado em tabela nenhuma e o token do
+  Discord nunca é enviado aos outros participantes nem persistido por
+  código nosso. Perfil exibido é visual, não prova de identidade.
+- **Sinalização assinada.** O peerId é o UUID autenticado do Supabase
+  e cada evento (hello, offer, answer, ice, stream-state, bye) é
+  assinado com uma chave ECDSA de sessão cuja parte pública fica
+  registrada no banco vinculada ao `auth.uid()` do membro. Evento sem
+  assinatura válida é descartado: falsificar o campo `from` não basta
+  para se passar por outro participante. Cada evento carrega timestamp
+  e nonce assinados, com janela de 5 minutos, contra replay. Se o
+  registro de chave falhar, a sala não abre: não existe modo sem
+  assinatura. A migration `supabase/migration-003-identidade-turn.sql`
+  precisa estar aplicada antes do deploy desta versão.
 - **Cabeçalhos de segurança** no `vercel.json`: CSP restrita ao que o
   app usa (Supabase, fontes do Google, CDN do Discord), HSTS,
   `Referrer-Policy: no-referrer` (o código da sala não vaza para outros
@@ -72,10 +91,10 @@
 
 ## Limites conhecidos
 
-- O rate limit do endpoint TURN é por instância serverless (memória),
-  ou seja, melhor esforço: ele corta abuso óbvio, mas não é uma cota
-  global. Os limites de criação e entrada de salas são no banco e valem
-  para qualquer instância.
+- O rate limit de emissão de credenciais TURN é contado no banco
+  (30 por usuário a cada 10 minutos) e vale entre instâncias
+  serverless; o limite por IP em memória é camada extra de melhor
+  esforço.
 - Usuários anônimos são criados livremente pelo Supabase Auth. Para uma
   instância pública, ative CAPTCHA no Supabase Auth e acompanhe o
   consumo; para uso privado, compartilhe o endereço só com o grupo.

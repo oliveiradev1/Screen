@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "tsc src/lib/signal.ts src/lib/stability.ts --ignoreConfig --outDir .test-build --module nodenext --target es2022 --skipLibCheck && node --test tests/*.test.mjs"
+    "test": "tsc src/lib/signal.ts src/lib/stability.ts src/lib/identity.ts --ignoreConfig --outDir .test-build --module nodenext --target es2022 --skipLibCheck --lib es2022,dom && node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

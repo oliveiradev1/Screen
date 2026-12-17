@@ -128,6 +128,38 @@ export default async function handler(req, res) {
       res.status(429).json({ error: 'rate_limited' })
       return
     }
+    /* limite global no banco, válido entre instâncias serverless;
+       se a migration ainda não rodou, o limite de memória acima
+       continua como melhor esforço */
+    /* fail-closed: sem confirmação do limite global, nenhuma
+       credencial nova é emitida. Erro é genérico e a pessoa pode
+       tentar de novo quando o banco voltar. */
+    let allowed = null
+    try {
+      const rateRes = await fetchWithTimeout(
+        `${supabaseUrl}/rest/v1/rpc/turn_rate_hit`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: supabaseKey,
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: '{}',
+        },
+      )
+      if (rateRes.ok) allowed = await rateRes.json().catch(() => null)
+    } catch {
+      allowed = null
+    }
+    if (allowed === false) {
+      res.status(429).json({ error: 'rate_limited' })
+      return
+    }
+    if (allowed !== true) {
+      res.status(503).json({ error: 'turn_unavailable' })
+      return
+    }
 
     const memberRes = await fetchWithTimeout(
       `${supabaseUrl}/rest/v1/screen_members` +

@@ -4,7 +4,7 @@
    do TypeScript: forma, tamanhos e campos são conferidos um a um, e o
    que não passa é descartado em silêncio. */
 
-export type Signal =
+export type Signal = ({ sig?: string; ts?: number; nonce?: string } & (
   | { type: 'hello'; from: string; nick: string; live: boolean; profile: unknown }
   | {
       type: 'stream-state'
@@ -32,6 +32,7 @@ export type Signal =
       }
     }
   | { type: 'bye'; from: string }
+))
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -54,6 +55,14 @@ export function validateSignal(raw: unknown): Signal | null {
   if (!isRecord(raw)) return null
   const from = peerId(raw.from)
   if (!from) return null
+  const sig =
+    typeof raw.sig === 'string' && raw.sig.length <= 512 ? raw.sig : undefined
+  const ts =
+    typeof raw.ts === 'number' && Number.isFinite(raw.ts) ? raw.ts : undefined
+  const nonce =
+    typeof raw.nonce === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(raw.nonce)
+      ? raw.nonce
+      : undefined
 
   switch (raw.type) {
     case 'hello':
@@ -63,6 +72,9 @@ export function validateSignal(raw: unknown): Signal | null {
         nick: nick(raw.nick),
         live: raw.live === true,
         profile: raw.profile ?? null,
+        sig,
+        ts,
+        nonce,
       }
     case 'stream-state':
       return {
@@ -72,9 +84,12 @@ export function validateSignal(raw: unknown): Signal | null {
         live: raw.live === true,
         hasAudio: raw.hasAudio === true,
         profile: raw.profile ?? null,
+        sig,
+        ts,
+        nonce,
       }
     case 'bye':
-      return { type: 'bye', from }
+      return { type: 'bye', from, sig, ts, nonce }
     case 'offer':
     case 'answer': {
       const to = peerId(raw.to)
@@ -86,7 +101,7 @@ export function validateSignal(raw: unknown): Signal | null {
         return null
       }
       if (!sdp.startsWith('v=0')) return null
-      return { type: raw.type, from, to, description: { type: raw.type, sdp } }
+      return { type: raw.type, from, to, description: { type: raw.type, sdp }, sig, ts, nonce }
     }
     case 'ice': {
       const to = peerId(raw.to)
@@ -119,6 +134,9 @@ export function validateSignal(raw: unknown): Signal | null {
         from,
         to,
         candidate: { candidate: c.candidate, sdpMid, sdpMLineIndex, usernameFragment },
+        sig,
+        ts,
+        nonce,
       }
     }
     default:

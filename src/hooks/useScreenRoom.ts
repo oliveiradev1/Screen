@@ -4,6 +4,12 @@ import {
   sanitizeDiscordProfile,
   type DiscordProfile,
 } from '../lib/discord'
+import {
+  createPeerIdentity,
+  ReplayGuard,
+  verifySignalSignature,
+  type PeerIdentity,
+} from '../lib/identity'
 import { screenLog, shortId } from '../lib/log'
 import { FrozenDetector, PresenceGrace } from '../lib/stability'
 import {
@@ -83,7 +89,7 @@ export function useScreenRoom(
   const [startingShare, setStartingShare] = useState(false)
   const [stats, setStats] = useState<StreamStats>(EMPTY_STATS)
 
-  const myId = useRef(crypto.randomUUID())
+  const myId = useRef<string>(crypto.randomUUID())
   const channelRef = useRef<RealtimeChannel | null>(null)
   const connsRef = useRef(new Map<string, PeerConnection>())
   const peersRef = useRef(new Map<string, PeerInfo>())
@@ -99,6 +105,13 @@ export function useScreenRoom(
   const presenceGraceRef = useRef(new PresenceGrace())
   const frozenRef = useRef(new FrozenDetector())
   const bitrateFactorRef = useRef(1)
+  const identityRef = useRef<PeerIdentity | null>(null)
+  const peerKeysRef = useRef(new Map<string, JsonWebKey>())
+  const keysEnforcedRef = useRef(false)
+  const replayGuardRef = useRef(new ReplayGuard())
+  const pendingSignalsRef = useRef<{ raw: unknown; at: number }[]>([])
+  const keysFetchRef = useRef<Promise<void> | null>(null)
+  const fetchPeerKeysRef = useRef<(() => Promise<void>) | null>(null)
 
   const syncPeers = useCallback(() => {
     setPeers([...peersRef.current.values()])
@@ -124,8 +137,22 @@ export function useScreenRoom(
     const channel = channelRef.current
     if (!channel) return
     void (async () => {
+      let payload: Signal = signal
+      if (identityRef.current) {
+        const stamped: Signal = {
+          ...signal,
+          ts: Date.now(),
+          nonce: crypto.randomUUID().replace(/-/g, ''),
+        }
+        payload = {
+          ...stamped,
+          sig: await identityRef.current.sign(
+            stamped as unknown as Record<string, unknown>,
+          ),
+        }
+      }
       const send = () =>
-        channel.send({ type: 'broadcast', event: 'signal', payload: signal })
+        channel.send({ type: 'broadcast', event: 'signal', payload })
       try {
         const status = await send()
         /* queda curta do Realtime não pode engolir oferta/resposta:
@@ -468,6 +495,33 @@ export function useScreenRoom(
       const signal = validateSignal(rawSignal)
       if (!signal || signal.from === myId.current) return
       if (!signalLimiterRef.current.allow(signal.from)) return
+      /* identidade: com o registro de chaves ativo, evento sem
+         assinatura válida da chave vinculada ao UUID do remetente
+         é descartado. Falsificar o campo from não basta. */
+      if (keysEnforcedRef.current) {
+        const key = peerKeysRef.current.get(signal.from)
+        if (!key) {
+          /* chave ainda carregando: guarda o evento e busca as
+             chaves uma vez só, em vez de descartar evento legítimo */
+          if (pendingSignalsRef.current.length < 50) {
+            pendingSignalsRef.current.push({ raw: rawSignal, at: Date.now() })
+          }
+          void fetchPeerKeysRef.current?.()
+          return
+        }
+        if (!replayGuardRef.current.accept(signal.from, signal.ts, signal.nonce)) {
+          screenLog('signal-replay', { peer: shortId(signal.from) })
+          return
+        }
+        const valid = await verifySignalSignature(
+          signal as unknown as Record<string, unknown>,
+          key,
+        )
+        if (!valid) {
+          screenLog('signal-bad-signature', { peer: shortId(signal.from) })
+          return
+        }
+      }
       /* sala tem no máximo 4 pessoas: remetente desconhecido além dos
          3 outros participantes é ruído ou abuso, não vira conexão */
       const knownPeer =
@@ -800,13 +854,13 @@ export function useScreenRoom(
         if (bytes !== null) statsPrevRef.current = { bytes, at: now }
         setStats(next)
         /* congelamento: conectado mas sem quadros novos */
-        if (livePeer && frozenRef.current.observe(frames ?? bytes, true)) {
+        if (livePeer && frozenRef.current.observe(frames, bytes, true)) {
           screenLog('stream-frozen', { peer: shortId(livePeer.id), relay })
           setNotice('A transmissão travou. Tentando restabelecer a conexão.')
           const frozenConn = connsRef.current.get(livePeer.id)
           if (frozenConn) scheduleRestart(livePeer.id, frozenConn, 500)
         } else if (!livePeer) {
-          frozenRef.current.observe(null, false)
+          frozenRef.current.observe(null, null, false)
         }
         /* qualidade adaptativa: perda alta reduz a taxa enviada em
            degraus, sem mexer na resolução escolhida; rede limpa
@@ -880,6 +934,10 @@ export function useScreenRoom(
         if (cancelled) return
       }
       const { data: sessionData } = await supabase.auth.getSession()
+      if (sessionData.session) {
+        /* peerId é o UUID autenticado, não um id inventado */
+        myId.current = sessionData.session.user.id
+      }
       if (!sessionData.session) {
         const { error: authError } = await supabase.auth.signInAnonymously()
         if (authError) {
@@ -891,6 +949,8 @@ export function useScreenRoom(
           }
           return
         }
+        const { data: fresh } = await supabase.auth.getSession()
+        if (fresh.session) myId.current = fresh.session.user.id
       }
 
       const rpc = mode === 'create' ? 'create_room' : 'join_room'
@@ -926,6 +986,58 @@ export function useScreenRoom(
         setError('A sala recusou a entrada. Crie uma sala nova e compartilhe o link de novo.')
         return
       }
+
+      /* identidade assinada é obrigatória: sem registro de chave a
+         sala não abre, em vez de cair para sinalização sem assinatura.
+         A migration precisa estar aplicada antes do deploy. */
+      const fetchPeerKeys = async (): Promise<void> => {
+        if (keysFetchRef.current) return keysFetchRef.current
+        keysFetchRef.current = (async () => {
+          const { data: keys } = await supabase.rpc('room_peer_keys', {
+            p_code: code,
+          })
+          if (Array.isArray(keys)) {
+            for (const row of keys as { user_id: string; public_key: JsonWebKey }[]) {
+              peerKeysRef.current.set(row.user_id, row.public_key)
+            }
+          }
+          const queued = pendingSignalsRef.current.splice(0)
+          for (const item of queued) {
+            if (Date.now() - item.at < 30_000) void handleSignal(item.raw)
+          }
+        })().finally(() => {
+          keysFetchRef.current = null
+        })
+        return keysFetchRef.current
+      }
+      fetchPeerKeysRef.current = fetchPeerKeys
+      try {
+        identityRef.current = await createPeerIdentity()
+        const { data: registered, error: keyError } = await supabase.rpc(
+          'register_peer_key',
+          {
+            p_code: code,
+            p_public_key: identityRef.current.publicKeyJwk,
+          },
+        )
+        if (keyError || registered !== 'ok') {
+          throw new Error('register_peer_key recusado')
+        }
+        await fetchPeerKeys()
+        keysEnforcedRef.current = true
+        screenLog('signal-identity-enforced', {
+          keys: peerKeysRef.current.size,
+        })
+      } catch {
+        if (!cancelled) {
+          setPhase('error')
+          setError(
+            'Não consegui ativar a proteção de identidade da sala. Confira sua internet e recarregue a página. Se continuar, o serviço da sala pode estar em manutenção.',
+          )
+        }
+        return
+      }
+      if (cancelled) return
 
       /* credenciais de relay antes de qualquer negociação, com teto
          de espera para não travar a entrada na sala */
@@ -973,6 +1085,9 @@ export function useScreenRoom(
             profile: sanitizeDiscordProfile(other.profile),
           })
           if (isNew) {
+            if (keysEnforcedRef.current && !peerKeysRef.current.has(other.peerId)) {
+              void fetchPeerKeysRef.current?.()
+            }
             sendSignal({
               type: 'hello',
               from: myId.current,
