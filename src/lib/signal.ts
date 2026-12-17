@@ -32,6 +32,15 @@ export type Signal = ({ sig?: string; ts?: number; nonce?: string } & (
       }
     }
   | { type: 'bye'; from: string }
+  | {
+      type: 'streaming'
+      from: string
+      videoId: string | null
+      playing: boolean
+      position: number
+      control: 'owner' | 'anyone'
+      rev: number
+    }
 ))
 
 const UUID_RE =
@@ -90,6 +99,38 @@ export function validateSignal(raw: unknown): Signal | null {
       }
     case 'bye':
       return { type: 'bye', from, sig, ts, nonce }
+    case 'streaming': {
+      const videoId =
+        raw.videoId === null
+          ? null
+          : typeof raw.videoId === 'string' &&
+              /^[A-Za-z0-9_-]{11}$/.test(raw.videoId)
+            ? raw.videoId
+            : undefined
+      if (videoId === undefined) return null
+      const position =
+        typeof raw.position === 'number' &&
+        Number.isFinite(raw.position) &&
+        raw.position >= 0 &&
+        raw.position <= 86400
+          ? raw.position
+          : 0
+      return {
+        type: 'streaming',
+        from,
+        videoId,
+        playing: raw.playing === true,
+        position,
+        control: raw.control === 'anyone' ? 'anyone' : 'owner',
+        rev:
+          typeof raw.rev === 'number' && Number.isFinite(raw.rev)
+            ? raw.rev
+            : 0,
+        sig,
+        ts,
+        nonce,
+      }
+    }
     case 'offer':
     case 'answer': {
       const to = peerId(raw.to)

@@ -14,6 +14,8 @@ import {
 import { useScreenRoom, type PeerInfo } from '../hooks/useScreenRoom'
 import type { DiscordProfile } from '../lib/discord'
 import { QUALITIES, formatBitrate } from '../lib/screen'
+import { parseYouTubeId } from '../lib/youtube'
+import { StreamingPlayer } from './StreamingPlayer'
 import { ProfileCard } from './ProfileCard'
 
 interface Props {
@@ -57,6 +59,8 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
   })
   const [railCollapsed, setRailCollapsed] = useState(false)
   const [playbackBlocked, setPlaybackBlocked] = useState(false)
+  const [transmissionTab, setTransmissionTab] = useState<'tela' | 'streaming'>('tela')
+  const [youtubeLink, setYoutubeLink] = useState('')
 
   function startRailDrag(event: React.PointerEvent) {
     if (railCollapsed) return
@@ -111,6 +115,19 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
       video.muted = muted
     }
   }, [volume, muted, spotlightStream])
+
+  const streaming = room.streaming
+  const iControlStreaming = streaming?.controllerId === room.myId
+
+  function addStreaming() {
+    const videoId = parseYouTubeId(youtubeLink)
+    if (!videoId) {
+      room.setNotice('Esse link não parece um vídeo do YouTube. Cole o link do vídeo ou da live.')
+      return
+    }
+    setYoutubeLink('')
+    room.setStreamingVideo(videoId)
+  }
 
   async function copy(kind: 'link' | 'code') {
     const text =
@@ -224,7 +241,15 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           <span className="corner bl" />
           <span className="corner br" />
 
-          {showingRemote ? (
+          {streaming && !showingRemote ? (
+            <StreamingPlayer
+              key={streaming.videoId}
+              streaming={streaming}
+              canReport={iControlStreaming}
+              follow={!iControlStreaming}
+              onReport={room.updateStreaming}
+            />
+          ) : showingRemote ? (
             <>
               <video
                 ref={remoteVideoRef}
@@ -508,6 +533,67 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
               <span className="num">03/</span>
               <span className="hud">Transmissão</span>
             </div>
+            <div className="quality-grid transmission-tabs" role="group" aria-label="Tipo de transmissão">
+              <button
+                type="button"
+                aria-pressed={transmissionTab === 'tela'}
+                onClick={() => setTransmissionTab('tela')}
+              >
+                Tela
+              </button>
+              <button
+                type="button"
+                aria-pressed={transmissionTab === 'streaming'}
+                onClick={() => setTransmissionTab('streaming')}
+              >
+                Streaming
+              </button>
+            </div>
+            {transmissionTab === 'streaming' ? (
+              streaming ? (
+                <>
+                  <p className="hint">
+                    {iControlStreaming
+                      ? 'Você colocou o vídeo e só você controla a reprodução.'
+                      : 'Vídeo colocado por outra pessoa da sala, sincronizado para todo mundo.'}
+                  </p>
+                  {iControlStreaming && (
+                    <button
+                      type="button"
+                      className="btn danger wide"
+                      onClick={() => room.setStreamingVideo(null)}
+                    >
+                      <Square size={16} aria-hidden />
+                      Tirar o vídeo
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <input
+                    className="streaming-input"
+                    type="url"
+                    inputMode="url"
+                    placeholder="Link do vídeo ou live do YouTube"
+                    value={youtubeLink}
+                    onChange={(e) => setYoutubeLink(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') addStreaming()
+                    }}
+                    aria-label="Link do YouTube"
+                  />
+                  <button
+                    type="button"
+                    className="btn wide"
+                    onClick={addStreaming}
+                    disabled={!youtubeLink.trim()}
+                  >
+                    Colocar para a sala
+                  </button>
+                </>
+              )
+            ) : (
+              <>
             <div className="quality-grid" role="group" aria-label="Qualidade máxima">
               {QUALITIES.map((q) => (
                 <button
@@ -541,6 +627,8 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 <MonitorUp size={17} aria-hidden />
                 {room.startingShare ? 'Abrindo o seletor…' : 'Transmitir minha tela'}
               </button>
+            )}
+              </>
             )}
           </section>
 

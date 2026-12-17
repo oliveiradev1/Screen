@@ -323,6 +323,8 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
         <span className="hud">Vídeo e áudio vão direto entre os navegadores</span>
         <nav className="foot-links" aria-label="Links">
           <a href="/sobre">Como funciona</a>
+          <a href="/privacidade">Privacidade</a>
+          <a href="/termos">Termos</a>
           <a
             href="https://github.com/oliveiradev1/Screen"
             target="_blank"

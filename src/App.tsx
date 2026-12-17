@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { About } from './components/About'
+import { Legal } from './components/Legal'
 import { Home } from './components/Home'
 import { Room } from './components/Room'
 import {
@@ -102,6 +103,13 @@ export default function App() {
   const [initialCode, setInitialCode] = useState(codeFromPath)
   const [initialError, setInitialError] = useState(invalidLinkError)
   const [about, setAbout] = useState(() => window.location.pathname === '/sobre')
+  const [legal, setLegal] = useState<'privacidade' | 'termos' | null>(() =>
+    window.location.pathname === '/privacidade'
+      ? 'privacidade'
+      : window.location.pathname === '/termos'
+        ? 'termos'
+        : null,
+  )
   const [discordProfile, setDiscordProfile] = useState<DiscordProfile | null>(null)
   const profileForUser = useRef<string | null>(null)
 
@@ -176,6 +184,7 @@ export default function App() {
     setInitialCode('')
     setInitialError(null)
     setAbout(false)
+    setLegal(null)
     setSession(null)
   }, [session])
 
@@ -185,6 +194,13 @@ export default function App() {
       setInitialCode(codeFromPath())
       setInitialError(invalidLinkError())
       setAbout(window.location.pathname === '/sobre')
+      setLegal(
+        window.location.pathname === '/privacidade'
+          ? 'privacidade'
+          : window.location.pathname === '/termos'
+            ? 'termos'
+            : null,
+      )
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
@@ -214,6 +230,8 @@ export default function App() {
           discordProfile={discordProfile}
           onLeave={leave}
         />
+      ) : legal ? (
+        <Legal page={legal} onBack={leave} />
       ) : about ? (
         <About onBack={leave} />
       ) : (

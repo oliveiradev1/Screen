@@ -6,6 +6,10 @@ Abrir. Criar sala. Compartilhar o link. Transmitir. Assistir.
 
 Cadastro opcional (login com Discord, só para mostrar o perfil na sala), sem chat, sem microfone, sem câmera e sem mensalidade. A conversa por voz continua no Discord; o Screen faz uma coisa só, compartilhar a tela com a melhor qualidade que o equipamento e a conexão sustentarem.
 
+## Streaming
+
+Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo assistir junto, sincronizado. Só quem colocou o vídeo controla pausa, retomada e avanço. Vídeos com incorporação desativada não tocam no player.
+
 ## Como funciona
 
 - O vídeo e o áudio trafegam **direto entre os navegadores** (WebRTC P2P, em malha: cada pessoa conecta com todas as outras). Nenhum servidor recebe, grava ou guarda a mídia.

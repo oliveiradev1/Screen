@@ -42,6 +42,17 @@ export interface PeerInfo {
   profile: DiscordProfile | null
 }
 
+export interface StreamingState {
+  videoId: string
+  controllerId: string
+  playing: boolean
+  position: number
+  updatedAt: number
+  control: 'owner' | 'anyone'
+  lastReporterId: string
+  rev: number
+}
+
 export interface StreamStats {
   width: number | null
   height: number | null
@@ -87,6 +98,9 @@ export function useScreenRoom(
   const [quality, setQualityState] = useState<QualityId>('1080p')
   const [notice, setNotice] = useState<string | null>(null)
   const [startingShare, setStartingShare] = useState(false)
+  const [streaming, setStreaming] = useState<StreamingState | null>(null)
+  const [myPeerId, setMyPeerId] = useState('')
+  const streamingRef = useRef<StreamingState | null>(null)
   const [stats, setStats] = useState<StreamStats>(EMPTY_STATS)
 
   const myId = useRef<string>(crypto.randomUUID())
@@ -166,6 +180,65 @@ export function useScreenRoom(
       }
     })()
   }, [])
+
+  const sendStreaming = useCallback(
+    (state: StreamingState | null) => {
+      sendSignal({
+        type: 'streaming',
+        from: myId.current,
+        videoId: state?.videoId ?? null,
+        playing: state?.playing ?? false,
+        position: state?.position ?? 0,
+        control: state?.control ?? 'owner',
+        rev: state?.rev ?? 0,
+      })
+    },
+    [sendSignal],
+  )
+
+  const setStreamingVideo = useCallback(
+    (videoId: string | null) => {
+      const state: StreamingState | null = videoId
+        ? {
+            videoId,
+            controllerId: myId.current,
+            playing: true,
+            position: 0,
+            updatedAt: Date.now(),
+            control: 'owner',
+            lastReporterId: myId.current,
+            rev: Date.now(),
+          }
+        : null
+      streamingRef.current = state
+      setStreaming(state)
+      sendStreaming(state)
+    },
+    [sendStreaming],
+  )
+
+  const updateStreaming = useCallback(
+    (playing: boolean, position: number) => {
+      const current = streamingRef.current
+      if (
+        !current ||
+current.controllerId !== myId.current
+      )
+        return
+      const state = {
+        ...current,
+        playing,
+        position,
+        updatedAt: Date.now(),
+        lastReporterId: myId.current,
+        rev: Date.now(),
+      }
+      streamingRef.current = state
+      setStreaming(state)
+      sendStreaming(state)
+    },
+    [sendStreaming],
+  )
 
   const sendStreamState = useCallback(() => {
     const stream = localStreamRef.current
@@ -535,7 +608,43 @@ export function useScreenRoom(
           profile: sanitizeDiscordProfile(signal.profile),
         })
         sendStreamState()
+        if (streamingRef.current?.controllerId === myId.current) {
+          sendStreaming(streamingRef.current)
+        }
         if (localLiveRef.current) await attachLocalTracks(signal.from)
+        return
+      }
+      if (signal.type === 'streaming') {
+        if (signal.videoId === null) {
+          if (streamingRef.current?.controllerId === signal.from) {
+            streamingRef.current = null
+            setStreaming(null)
+          }
+          return
+        }
+        const previous = streamingRef.current
+        const state: StreamingState = {
+          videoId: signal.videoId,
+          controllerId:
+            previous?.videoId === signal.videoId
+              ? previous.controllerId
+              : signal.from,
+          playing: signal.playing,
+          position: signal.position,
+          updatedAt: Date.now(),
+          control: signal.control,
+          lastReporterId: signal.from,
+          rev: signal.rev,
+        }
+        /* estado velho ou repetido não ressuscita: só vale o mais novo */
+        if (
+          previous &&
+          previous.videoId === signal.videoId &&
+          signal.rev <= previous.rev
+        )
+          return
+        streamingRef.current = state
+        setStreaming(state)
         return
       }
       if (signal.type === 'stream-state') {
@@ -648,6 +757,7 @@ export function useScreenRoom(
       preferCodecs,
       sendSignal,
       sendStreamState,
+      sendStreaming,
       upsertPeer,
     ],
   )
@@ -887,6 +997,7 @@ export function useScreenRoom(
   useEffect(() => {
     let cancelled = false
     let heartbeat: number | null = null
+    let streamingResend: number | null = null
     let heartbeatBusy = false
     let subscribedOnce = false
     let releaseRoomLock: () => void = () => undefined
@@ -937,6 +1048,7 @@ export function useScreenRoom(
       if (sessionData.session) {
         /* peerId é o UUID autenticado, não um id inventado */
         myId.current = sessionData.session.user.id
+        setMyPeerId(sessionData.session.user.id)
       }
       if (!sessionData.session) {
         const { error: authError } = await supabase.auth.signInAnonymously()
@@ -950,7 +1062,10 @@ export function useScreenRoom(
           return
         }
         const { data: fresh } = await supabase.auth.getSession()
-        if (fresh.session) myId.current = fresh.session.user.id
+        if (fresh.session) {
+          myId.current = fresh.session.user.id
+          setMyPeerId(fresh.session.user.id)
+        }
       }
 
       const rpc = mode === 'create' ? 'create_room' : 'join_room'
@@ -1186,6 +1301,14 @@ export function useScreenRoom(
           screenLog('turn-credentials-refreshed', {})
         })
       }, 2 * 60 * 60 * 1000)
+      /* quem colocou o vídeo reanuncia o estado de tempos em tempos:
+         quem entrou depois, ou perdeu o anúncio inicial, recebe o
+         vídeo sem precisar que alguém recolocasse */
+      streamingResend = window.setInterval(() => {
+        if (streamingRef.current?.controllerId === myId.current) {
+          sendStreaming(streamingRef.current)
+        }
+      }, 8000)
       heartbeat = window.setInterval(() => {
         if (heartbeatBusy) return
         heartbeatBusy = true
@@ -1265,6 +1388,7 @@ export function useScreenRoom(
       cancelled = true
       window.clearTimeout(joiningTimer)
       if (heartbeat) window.clearInterval(heartbeat)
+      if (streamingResend) window.clearInterval(streamingResend)
       if (turnRefresh) window.clearInterval(turnRefresh)
       cleanupListeners()
       screenLog('room-left', {})
@@ -1301,5 +1425,9 @@ export function useScreenRoom(
     startingShare,
     startShare,
     stopShare,
+    streaming,
+    setStreamingVideo,
+    updateStreaming,
+    myId: myPeerId,
   }
 }
