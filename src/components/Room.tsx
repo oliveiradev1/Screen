@@ -37,6 +37,7 @@ export function Room({ code, nick, mode, onLeave }: Props) {
   const [volume, setVolume] = useState(1)
   const [muted, setMuted] = useState(false)
   const [copied, setCopied] = useState<'link' | 'code' | null>(null)
+  const [spotlightId, setSpotlightId] = useState<string | null>(null)
   const [railWidth, setRailWidth] = useState(() => {
     const saved = Number(localStorage.getItem('screen:rail-width'))
     return saved >= 220 && saved <= 520 ? saved : 320
@@ -59,12 +60,19 @@ export function Room({ code, nick, mode, onLeave }: Props) {
     window.addEventListener('pointerup', up)
   }
 
+  const liveRemotes = room.peers.filter(
+    (p) => p.live && room.remoteStreams[p.id],
+  )
+  const spotlight =
+    liveRemotes.find((p) => p.id === spotlightId) ?? liveRemotes[0] ?? null
+  const spotlightStream = spotlight ? room.remoteStreams[spotlight.id] : null
+
   useEffect(() => {
     const video = remoteVideoRef.current
-    if (video && room.remoteStream && video.srcObject !== room.remoteStream) {
-      video.srcObject = room.remoteStream
+    if (video && spotlightStream && video.srcObject !== spotlightStream) {
+      video.srcObject = spotlightStream
     }
-  }, [room.remoteStream, room.remoteLive])
+  }, [spotlightStream])
 
   useEffect(() => {
     const video = localVideoRef.current
@@ -79,7 +87,7 @@ export function Room({ code, nick, mode, onLeave }: Props) {
       video.volume = volume
       video.muted = muted
     }
-  }, [volume, muted, room.remoteLive])
+  }, [volume, muted, spotlightStream])
 
   async function copy(kind: 'link' | 'code') {
     const text =
@@ -108,8 +116,8 @@ export function Room({ code, nick, mode, onLeave }: Props) {
         : room.phase === 'full'
           ? {
               label: 'Sala cheia',
-              title: 'Já tem duas pessoas aqui.',
-              text: 'O Screen é feito para duas pessoas por sala. Peça um link novo ou espere alguém sair.',
+              title: 'Já tem quatro pessoas aqui.',
+              text: 'O Screen aceita até quatro pessoas por sala. Peça um link novo ou espere alguém sair.',
             }
           : room.phase === 'not-found'
             ? {
@@ -136,7 +144,8 @@ export function Room({ code, nick, mode, onLeave }: Props) {
     )
   }
 
-  const showingRemote = room.remoteLive && room.remoteStream
+  const showingRemote = Boolean(spotlight && spotlightStream)
+  const otherLive = liveRemotes.filter((p) => p.id !== spotlight?.id)
   const resolution =
     room.stats.width && room.stats.height
       ? `${room.stats.width}×${room.stats.height}`
@@ -178,24 +187,24 @@ export function Room({ code, nick, mode, onLeave }: Props) {
           ) : (
             <div className="stage-empty">
               <span className="hud">
-                {room.peer
-                  ? `${room.peer.nick} está na sala`
-                  : 'Esperando a outra pessoa'}
+                {room.peers.length > 0
+                  ? `${room.peers.length + 1} pessoas na sala`
+                  : 'Esperando o pessoal'}
               </span>
               <h2>
                 {room.localLive
                   ? 'Você está transmitindo.'
-                  : room.peer
+                  : room.peers.length > 0
                     ? 'Ninguém transmitindo ainda.'
                     : 'Mande o link e comece.'}
               </h2>
               <p>
                 {room.localLive
-                  ? room.peer
-                    ? `${room.peer.nick} já está vendo sua tela${room.localHasAudio ? ' com áudio' : ''}.`
-                    : 'Sua tela já está pronta. Quando a outra pessoa entrar, ela vê a transmissão na hora.'
-                  : room.peer
-                    ? 'Um dos dois aperta o botão e escolhe a aba, a janela ou a tela inteira.'
+                  ? room.peers.length > 0
+                    ? `Quem está na sala já está vendo sua tela${room.localHasAudio ? ' com áudio' : ''}.`
+                    : 'Sua tela já está pronta. Quando alguém entrar, vê a transmissão na hora.'
+                  : room.peers.length > 0
+                    ? 'Alguém aperta o botão e escolhe a aba, a janela ou a tela inteira.'
                     : 'A sala fica aberta enquanto você estiver aqui. O link está logo ali.'}
               </p>
               <div className="stage-actions">
@@ -209,7 +218,7 @@ export function Room({ code, nick, mode, onLeave }: Props) {
                     Transmitir minha tela
                   </button>
                 )}
-                {!room.peer && (
+                {room.peers.length === 0 && (
                   <button
                     type="button"
                     className="btn ghost"
@@ -227,6 +236,32 @@ export function Room({ code, nick, mode, onLeave }: Props) {
             </div>
           )}
 
+          {otherLive.length > 0 && (
+            <div className="thumb-row">
+              {otherLive.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="thumb"
+                  onClick={() => setSpotlightId(p.id)}
+                  aria-label={`Ver a tela de ${p.nick} em destaque`}
+                >
+                  <video
+                    autoPlay
+                    muted
+                    playsInline
+                    ref={(el) => {
+                      if (el && el.srcObject !== room.remoteStreams[p.id]) {
+                        el.srcObject = room.remoteStreams[p.id]
+                      }
+                    }}
+                  />
+                  <span className="hud">{p.nick} · ao vivo</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {room.localLive && room.localStream && (
             <div className="local-preview">
               <video ref={localVideoRef} autoPlay muted playsInline />
@@ -238,8 +273,8 @@ export function Room({ code, nick, mode, onLeave }: Props) {
             {showingRemote ? (
               <span className="live-badge">
                 <span className="dot live" />
-                {room.peer?.nick ?? 'Transmissão'} ao vivo
-                {room.remoteHasAudio ? '' : ' · sem áudio'}
+                {spotlight?.nick ?? 'Transmissão'} ao vivo
+                {spotlight?.hasAudio ? '' : ' · sem áudio'}
               </span>
             ) : (
               <span className="hud">
@@ -348,17 +383,20 @@ export function Room({ code, nick, mode, onLeave }: Props) {
                 <span className="who">{nick} (você)</span>
                 <span className="hud">{room.localLive ? 'Ao vivo' : 'Na sala'}</span>
               </li>
-              <li>
-                <span
-                  className={`dot${room.remoteLive ? ' live' : room.peer ? ' on' : ''}`}
-                />
-                <span className={`who${room.peer ? '' : ' waiting'}`}>
-                  {room.peer ? room.peer.nick : 'Esperando entrar'}
-                </span>
-                <span className="hud">
-                  {room.remoteLive ? 'Ao vivo' : room.peer ? 'Na sala' : '—'}
-                </span>
-              </li>
+              {room.peers.map((p) => (
+                <li key={p.id}>
+                  <span className={`dot${p.live ? ' live' : ' on'}`} />
+                  <span className="who">{p.nick}</span>
+                  <span className="hud">{p.live ? 'Ao vivo' : 'Na sala'}</span>
+                </li>
+              ))}
+              {room.peers.length === 0 && (
+                <li>
+                  <span className="dot" />
+                  <span className="who waiting">Esperando entrar</span>
+                  <span className="hud">—</span>
+                </li>
+              )}
             </ul>
           </section>
 

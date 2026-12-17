@@ -1,6 +1,6 @@
 # Screen
 
-Transmissão privada de tela e áudio entre duas pessoas, direto do navegador.
+Transmissão privada de tela e áudio para até quatro pessoas, direto do navegador.
 
 Abrir. Criar sala. Compartilhar o link. Transmitir. Assistir.
 
@@ -8,9 +8,9 @@ Sem cadastro, sem chat, sem microfone, sem câmera e sem mensalidade. A conversa
 
 ## Como funciona
 
-- O vídeo e o áudio trafegam **direto entre os dois navegadores** (WebRTC P2P). Nenhum servidor recebe, grava ou guarda a mídia.
+- O vídeo e o áudio trafegam **direto entre os navegadores** (WebRTC P2P, em malha: cada pessoa conecta com todas as outras). Nenhum servidor recebe, grava ou guarda a mídia.
 - O Supabase cuida apenas da **sinalização**: presença na sala e a troca de SDP/ICE para os navegadores se encontrarem.
-- Cada sala tem um código aleatório de 16 símbolos (cerca de 80 bits) e **limite rígido de 2 pessoas**, aplicado no banco de dados.
+- Cada sala tem um código aleatório de 16 símbolos (cerca de 80 bits) e **limite rígido de 4 pessoas**, aplicado no banco de dados.
 - Quem sai da sala some dela em segundos; salas vazias são apagadas. Não há histórico.
 
 ## Qualidade
@@ -22,7 +22,7 @@ Sem cadastro, sem chat, sem microfone, sem câmera e sem mensalidade. A conversa
 | 1440p | 2560×1440 | 14 Mb/s |
 | 2160p | 3840×2160 | 24 Mb/s |
 
-A opção é um teto, não uma promessa: não há upscale artificial. A resolução real, a taxa, os quadros, o codec e a latência aparecem na sala, medidos da conexão de verdade. Codecs preferidos, quando o navegador suporta: VP9, depois H.264, VP8 e AV1.
+A opção é um teto, não uma promessa: não há upscale artificial. Com mais gente assistindo, a taxa é dividida entre os espectadores para o upload de quem transmite não multiplicar; a resolução continua a escolhida. A resolução real, a taxa, os quadros, o codec e a latência aparecem na sala, medidos da conexão de verdade. Codecs preferidos, quando o navegador suporta: VP9, depois H.264, VP8 e AV1.
 
 Para o áudio ir junto, compartilhe uma **aba** marcando a opção de compartilhar o áudio dela, ou a **tela inteira** no Windows. Compartilhar uma janela isolada normalmente não captura som; nesse caso o Screen avisa que está transmitindo sem áudio.
 
@@ -36,7 +36,7 @@ Para o áudio ir junto, compartilhe uma **aba** marcando a opção de compartilh
 4. Opcional, recomendado: em **Project Settings > Realtime**, desligue **Allow public access** para forçar canais privados em todo o projeto.
 5. Em **Project Settings > API**, copie a **Project URL** e a **publishable key**.
 
-Limites do plano Free conferidos em dezembro de 2026: 200 conexões Realtime simultâneas e 2 milhões de mensagens por mês. Uma sala do Screen usa 2 conexões e algumas dezenas de mensagens, então sobra muito. Atenção: projetos gratuitos pausam após cerca de uma semana sem uso; se acontecer, é só reativar no painel.
+Limites do plano Free conferidos em dezembro de 2026: 200 conexões Realtime simultâneas e 2 milhões de mensagens por mês. Uma sala cheia do Screen usa 4 conexões e algumas dezenas de mensagens, então sobra muito. Atenção: projetos gratuitos pausam após cerca de uma semana sem uso; se acontecer, é só reativar no painel.
 
 ### 2. Variáveis de ambiente
 
@@ -91,7 +91,7 @@ Depois de cadastrar ou trocar variável na Vercel, faça um novo deploy para a f
 ## Privacidade e segurança
 
 - Códigos de sala aleatórios e difíceis de adivinhar; o link é o convite.
-- Limite de 2 participantes aplicado no banco, com trava contra entradas simultâneas.
+- Limite de 4 participantes aplicado no banco, com trava contra entradas simultâneas.
 - Canal de sinalização privado: só membros atuais da sala enviam e recebem, via RLS em `realtime.messages`.
 - Nenhuma chave secreta no frontend; tabelas sem acesso direto pela API.
 - Nenhum armazenamento de áudio, vídeo ou histórico. Nick temporário, guardado só no navegador.
@@ -116,7 +116,7 @@ Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociaç�
 
 ## Segurança
 
-O modelo de segurança, o que cuidar na sua instalação e os limites conhecidos estão em [SECURITY.md](SECURITY.md). Resumo: o link da sala é o convite, o limite de 2 pessoas e o canal privado são aplicados no banco via RLS, a mídia é criptografada de navegador para navegador e nenhuma chave secreta chega ao frontend.
+O modelo de segurança, o que cuidar na sua instalação e os limites conhecidos estão em [SECURITY.md](SECURITY.md). Resumo: o link da sala é o convite, o limite de 4 pessoas e o canal privado são aplicados no banco via RLS, a mídia é criptografada de navegador para navegador e nenhuma chave secreta chega ao frontend.
 
 ## Licença
 

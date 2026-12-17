@@ -17,7 +17,7 @@ export function About({ onBack }: Props) {
           <span className="num">01/</span>
           <span className="hud">O que é o Screen</span>
         </div>
-        <h1>Uma sala privada para mostrar sua tela a uma pessoa.</h1>
+        <h1>Uma sala privada para mostrar sua tela a até três pessoas.</h1>
         <p className="lede">
           O Screen existe para um momento só: você está no Discord com alguém,
           quer mostrar sua tela com áudio em qualidade alta, e não quer
@@ -40,12 +40,12 @@ export function About({ onBack }: Props) {
           <li>
             <strong>Mande o link</strong> para quem vai assistir, pelo Discord
             ou onde vocês já conversam. Quem tiver o link entra, ninguém mais:
-            a sala aceita duas pessoas e fecha para uma terceira.
+            a sala aceita até quatro pessoas e fecha para uma quinta.
           </li>
           <li>
             <strong>Aperte "Transmitir minha tela"</strong> e escolha uma aba,
             uma janela ou a tela inteira. A outra pessoa vê e ouve na hora.
-            Para trocar quem transmite, um para e o outro começa.
+            Mais de uma pessoa pode transmitir ao mesmo tempo: quem assiste escolhe qual tela fica em destaque.
           </li>
           <li>
             <strong>Saiu, acabou.</strong> Quando todo mundo sai, a sala deixa
@@ -83,7 +83,7 @@ export function About({ onBack }: Props) {
           servidor de mídia. Um serviço de sinalização só apresenta os dois
           lados um ao outro. Quando a rede de um dos dois bloqueia a ligação
           direta, o que é comum em internet residencial com CGNAT, a
-          transmissão passa por um relay: continua sendo só entre vocês dois,
+          transmissão passa por um relay: continua sendo só entre vocês,
           só muda o caminho.
         </p>
         <p>

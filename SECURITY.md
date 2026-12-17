@@ -5,7 +5,7 @@
 - **O link é o convite.** O código da sala tem 16 símbolos aleatórios
   (cerca de 80 bits). Sem o link ou o código, não há como encontrar a sala:
   não existe lista pública de salas.
-- **Limite de 2 pessoas no banco.** A terceira pessoa é recusada pela função
+- **Limite de 4 pessoas no banco.** A quinta pessoa é recusada pela função
   `join_room` no Postgres, com trava contra entradas simultâneas. Não é uma
   regra só da interface.
 - **Canal de sinalização privado.** Broadcast e Presence do Supabase só

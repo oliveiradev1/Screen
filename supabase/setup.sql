@@ -9,7 +9,7 @@
 -- O que isto cria:
 --   * duas tabelas mínimas (salas e membros), sem histórico
 --   * funções para criar, entrar, manter presença e sair da sala,
---     com limite rígido de 2 pessoas aplicado no banco
+--     com limite rígido de 4 pessoas aplicado no banco
 --   * políticas RLS que só deixam membros da sala usarem o canal
 --     privado de sinalização dela (Broadcast + Presence)
 -- Vídeo e áudio nunca passam por aqui: vão direto entre navegadores.
@@ -147,7 +147,7 @@ begin
   from public.screen_members
   where room_code = p_code;
 
-  if v_count >= 2 then
+  if v_count >= 4 then
     return 'full';
   end if;
 

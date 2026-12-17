@@ -20,6 +20,7 @@ export interface PeerInfo {
   id: string
   nick: string
   live: boolean
+  hasAudio: boolean
 }
 
 export interface StreamStats {
@@ -34,9 +35,17 @@ export interface StreamStats {
 type Signal =
   | { type: 'hello'; from: string; nick: string; live: boolean }
   | { type: 'stream-state'; from: string; nick: string; live: boolean; hasAudio: boolean }
-  | { type: 'offer' | 'answer'; from: string; description: RTCSessionDescriptionInit }
-  | { type: 'ice'; from: string; candidate: RTCIceCandidateInit }
+  | { type: 'offer' | 'answer'; from: string; to: string; description: RTCSessionDescriptionInit }
+  | { type: 'ice'; from: string; to: string; candidate: RTCIceCandidateInit }
   | { type: 'bye'; from: string }
+
+interface PeerConnection {
+  pc: RTCPeerConnection
+  makingOffer: boolean
+  ignoreOffer: boolean
+  pendingIce: RTCIceCandidateInit[]
+  restartTimer: number | null
+}
 
 const EMPTY_STATS: StreamStats = {
   width: null,
@@ -50,32 +59,44 @@ const EMPTY_STATS: StreamStats = {
 export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join') {
   const [phase, setPhase] = useState<Phase>('joining')
   const [error, setError] = useState<string | null>(null)
-  const [peer, setPeer] = useState<PeerInfo | null>(null)
+  const [peers, setPeers] = useState<PeerInfo[]>([])
   const [connection, setConnection] = useState<ConnectionState>('idle')
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null)
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({})
   const [localLive, setLocalLive] = useState(false)
   const [localHasAudio, setLocalHasAudio] = useState(false)
-  const [remoteLive, setRemoteLive] = useState(false)
-  const [remoteHasAudio, setRemoteHasAudio] = useState(false)
   const [quality, setQualityState] = useState<QualityId>('1080p')
   const [notice, setNotice] = useState<string | null>(null)
   const [stats, setStats] = useState<StreamStats>(EMPTY_STATS)
 
   const myId = useRef(crypto.randomUUID())
   const channelRef = useRef<RealtimeChannel | null>(null)
-  const pcRef = useRef<RTCPeerConnection | null>(null)
-  const peerIdRef = useRef<string | null>(null)
+  const connsRef = useRef(new Map<string, PeerConnection>())
+  const peersRef = useRef(new Map<string, PeerInfo>())
   const localStreamRef = useRef<MediaStream | null>(null)
-  const remoteStreamRef = useRef<MediaStream | null>(null)
   const localLiveRef = useRef(false)
   const qualityRef = useRef<QualityId>('1080p')
-  const makingOfferRef = useRef(false)
-  const ignoreOfferRef = useRef(false)
-  const pendingIceRef = useRef<RTCIceCandidateInit[]>([])
   const iceServersRef = useRef<RTCIceServer[]>(stunServers())
   const statsPrevRef = useRef<{ bytes: number; at: number } | null>(null)
-  const restartTimerRef = useRef<number | null>(null)
+
+  const syncPeers = useCallback(() => {
+    setPeers([...peersRef.current.values()])
+  }, [])
+
+  const upsertPeer = useCallback(
+    (info: Partial<PeerInfo> & { id: string }) => {
+      const current = peersRef.current.get(info.id)
+      peersRef.current.set(info.id, {
+        nick: 'Alguém',
+        live: false,
+        hasAudio: false,
+        ...current,
+        ...info,
+      })
+      syncPeers()
+    },
+    [syncPeers],
+  )
 
   const sendSignal = useCallback((signal: Signal) => {
     void channelRef.current?.send({
@@ -104,25 +125,42 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     })
   }, [nick])
 
-  const applySenderParams = useCallback(async () => {
-    const pc = pcRef.current
-    if (!pc) return
+  const refreshConnection = useCallback(() => {
+    const states = [...connsRef.current.values()].map((c) => c.pc.connectionState)
+    if (states.length === 0) setConnection('idle')
+    else if (states.includes('connected')) setConnection('connected')
+    else if (states.every((s) => s === 'failed')) setConnection('failed')
+    else if (states.includes('disconnected')) setConnection('disconnected')
+    else setConnection('connecting')
+  }, [])
+
+  /* O teto de qualidade é dividido entre os espectadores: com 3 pessoas
+     assistindo, cada cópia leva um terço da taxa, para o upload de quem
+     transmite não multiplicar. A resolução continua a escolhida. */
+  const applySenderParams = useCallback(async (onlyPeerId?: string) => {
     const q = qualityById(qualityRef.current)
-    for (const sender of pc.getSenders()) {
-      if (!sender.track) continue
-      try {
-        const params = sender.getParameters()
-        if (!params.encodings?.length) params.encodings = [{}]
-        if (sender.track.kind === 'video') {
-          params.encodings[0].maxBitrate = q.maxBitrate
-          params.encodings[0].maxFramerate = 60
-          params.degradationPreference = 'maintain-resolution'
-        } else {
-          params.encodings[0].maxBitrate = 192_000
+    const viewers = Math.max(1, connsRef.current.size)
+    const perViewer = Math.round(q.maxBitrate / viewers)
+    const targets = onlyPeerId
+      ? [connsRef.current.get(onlyPeerId)].filter(Boolean)
+      : [...connsRef.current.values()]
+    for (const conn of targets as PeerConnection[]) {
+      for (const sender of conn.pc.getSenders()) {
+        if (!sender.track) continue
+        try {
+          const params = sender.getParameters()
+          if (!params.encodings?.length) params.encodings = [{}]
+          if (sender.track.kind === 'video') {
+            params.encodings[0].maxBitrate = perViewer
+            params.encodings[0].maxFramerate = 60
+            params.degradationPreference = 'maintain-resolution'
+          } else {
+            params.encodings[0].maxBitrate = 192_000
+          }
+          await sender.setParameters(params)
+        } catch {
+          /* alguns navegadores recusam parâmetros antes da negociação */
         }
-        await sender.setParameters(params)
-      } catch {
-        /* alguns navegadores recusam parâmetros antes da negociação */
       }
     }
   }, [])
@@ -151,174 +189,199 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     }
   }, [])
 
-  const negotiate = useCallback(async () => {
-    const pc = pcRef.current
-    if (!pc || makingOfferRef.current || pc.signalingState !== 'stable') return
-    try {
-      makingOfferRef.current = true
-      await pc.setLocalDescription()
-      if (pc.localDescription) {
-        sendSignal({
-          type: 'offer',
-          from: myId.current,
-          description: pc.localDescription.toJSON(),
+  const negotiate = useCallback(
+    async (peerId: string) => {
+      const conn = connsRef.current.get(peerId)
+      if (!conn || conn.makingOffer || conn.pc.signalingState !== 'stable') return
+      try {
+        conn.makingOffer = true
+        await conn.pc.setLocalDescription()
+        if (conn.pc.localDescription) {
+          sendSignal({
+            type: 'offer',
+            from: myId.current,
+            to: peerId,
+            description: conn.pc.localDescription.toJSON(),
+          })
+        }
+      } catch {
+        /* a próxima mudança de faixa tenta de novo */
+      } finally {
+        conn.makingOffer = false
+      }
+    },
+    [sendSignal],
+  )
+
+  const closePeer = useCallback(
+    (peerId: string) => {
+      const conn = connsRef.current.get(peerId)
+      if (conn) {
+        if (conn.restartTimer) window.clearTimeout(conn.restartTimer)
+        conn.pc.close()
+        connsRef.current.delete(peerId)
+      }
+      peersRef.current.delete(peerId)
+      syncPeers()
+      setRemoteStreams((streams) => {
+        if (!(peerId in streams)) return streams
+        const next = { ...streams }
+        delete next[peerId]
+        return next
+      })
+      refreshConnection()
+      void applySenderParams()
+    },
+    [applySenderParams, refreshConnection, syncPeers],
+  )
+
+  const ensureConnection = useCallback(
+    (peerId: string): PeerConnection => {
+      const existing = connsRef.current.get(peerId)
+      if (existing) return existing
+      const pc = new RTCPeerConnection({
+        iceServers: iceServersRef.current,
+        bundlePolicy: 'max-bundle',
+      })
+      const conn: PeerConnection = {
+        pc,
+        makingOffer: false,
+        ignoreOffer: false,
+        pendingIce: [],
+        restartTimer: null,
+      }
+      connsRef.current.set(peerId, conn)
+      refreshConnection()
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          sendSignal({
+            type: 'ice',
+            from: myId.current,
+            to: peerId,
+            candidate: event.candidate.toJSON(),
+          })
+        }
+      }
+      pc.onnegotiationneeded = () => void negotiate(peerId)
+      pc.ontrack = (event) => {
+        setRemoteStreams((streams) => {
+          const stream = streams[peerId] ?? new MediaStream()
+          if (!stream.getTracks().includes(event.track)) stream.addTrack(event.track)
+          return { ...streams, [peerId]: stream }
         })
       }
-    } catch {
-      /* a próxima mudança de faixa tenta de novo */
-    } finally {
-      makingOfferRef.current = false
-    }
-  }, [sendSignal])
-
-  const closePeerConnection = useCallback(() => {
-    if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current)
-    pcRef.current?.close()
-    pcRef.current = null
-    pendingIceRef.current = []
-    statsPrevRef.current = null
-    remoteStreamRef.current = null
-    setRemoteStream(null)
-    setRemoteLive(false)
-    setRemoteHasAudio(false)
-    setConnection('idle')
-    setStats(EMPTY_STATS)
-  }, [])
-
-  const ensurePeerConnection = useCallback((): RTCPeerConnection => {
-    if (pcRef.current) return pcRef.current
-    const pc = new RTCPeerConnection({
-      iceServers: iceServersRef.current,
-      bundlePolicy: 'max-bundle',
-    })
-    pcRef.current = pc
-    setConnection('connecting')
-
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        sendSignal({ type: 'ice', from: myId.current, candidate: event.candidate.toJSON() })
-      }
-    }
-    pc.onnegotiationneeded = () => void negotiate()
-    pc.ontrack = (event) => {
-      if (!remoteStreamRef.current) {
-        remoteStreamRef.current = new MediaStream()
-        setRemoteStream(remoteStreamRef.current)
-      }
-      const stream = remoteStreamRef.current
-      if (!stream.getTracks().includes(event.track)) stream.addTrack(event.track)
-      event.track.onunmute = () => {
-        if (event.track.kind === 'video') setRemoteLive(true)
-      }
-      event.track.onmute = () => {
-        if (event.track.kind === 'video') setRemoteLive(false)
-      }
-    }
-    pc.onconnectionstatechange = () => {
-      const state = pc.connectionState
-      if (state === 'connected') {
-        setConnection('connected')
-        setNotice((n) => (n?.startsWith('Conexão') ? null : n))
-      } else if (state === 'connecting' || state === 'new') {
-        setConnection('connecting')
-      } else if (state === 'disconnected') {
-        setConnection('disconnected')
-        setNotice('Conexão instável. Tentando reconectar sem sair da sala.')
-        if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current)
-        restartTimerRef.current = window.setTimeout(() => {
-          if (pcRef.current === pc && pc.connectionState === 'disconnected') {
-            try {
-              pc.restartIce()
-            } catch {
-              /* navegador sem restartIce */
+      pc.onconnectionstatechange = () => {
+        refreshConnection()
+        const state = pc.connectionState
+        if (state === 'connected') {
+          setNotice((n) => (n?.startsWith('Conexão') ? null : n))
+        } else if (state === 'disconnected') {
+          setNotice('Conexão instável com alguém da sala. Tentando reconectar.')
+          if (conn.restartTimer) window.clearTimeout(conn.restartTimer)
+          conn.restartTimer = window.setTimeout(() => {
+            if (connsRef.current.get(peerId) === conn && pc.connectionState === 'disconnected') {
+              try {
+                pc.restartIce()
+              } catch {
+                /* navegador sem restartIce */
+              }
+              void negotiate(peerId)
             }
-            void negotiate()
-          }
-        }, 4000)
-      } else if (state === 'failed') {
-        setConnection('failed')
-        setNotice(
-          'A conexão falhou. Uma das redes provavelmente bloqueia a ligação direta e o relay não deu conta. Tente de novo ou troque de rede (sair do Wi-Fi para os dados móveis, por exemplo).',
-        )
+          }, 4000)
+        } else if (state === 'failed') {
+          setNotice(
+            'A conexão com alguém da sala falhou. Uma das redes provavelmente bloqueia a ligação direta e o relay não deu conta. Tente de novo ou troque de rede (sair do Wi-Fi para os dados móveis, por exemplo).',
+          )
+        }
       }
-    }
-    return pc
-  }, [negotiate, sendSignal])
+      return conn
+    },
+    [negotiate, refreshConnection, sendSignal],
+  )
 
-  const attachLocalTracks = useCallback(async () => {
-    const stream = localStreamRef.current
-    if (!stream || !peerIdRef.current) return
-    const pc = ensurePeerConnection()
-    for (const kind of ['video', 'audio'] as const) {
-      const track = stream.getTracks().find((t) => t.kind === kind) ?? null
-      const sender = pc.getSenders().find((s) => s.track?.kind === kind)
-      const transceiver = pc
-        .getTransceivers()
-        .find((t) => t.receiver.track?.kind === kind)
-      if (sender) {
-        await sender.replaceTrack(track)
-      } else if (transceiver && track) {
-        await transceiver.sender.replaceTrack(track)
-        transceiver.direction = 'sendrecv'
-      } else if (track) {
-        pc.addTrack(track, stream)
+  const attachLocalTracks = useCallback(
+    async (onlyPeerId?: string) => {
+      const stream = localStreamRef.current
+      if (!stream) return
+      const peerIds = onlyPeerId ? [onlyPeerId] : [...peersRef.current.keys()]
+      for (const peerId of peerIds) {
+        const conn = ensureConnection(peerId)
+        const pc = conn.pc
+        for (const kind of ['video', 'audio'] as const) {
+          const track = stream.getTracks().find((t) => t.kind === kind) ?? null
+          const sender = pc.getSenders().find((s) => s.track?.kind === kind)
+          const transceiver = pc
+            .getTransceivers()
+            .find((t) => t.receiver.track?.kind === kind)
+          if (sender) {
+            await sender.replaceTrack(track)
+          } else if (transceiver && track) {
+            await transceiver.sender.replaceTrack(track)
+            transceiver.direction = 'sendrecv'
+          } else if (track) {
+            pc.addTrack(track, stream)
+          }
+        }
+        preferCodecs(pc)
+        await negotiate(peerId)
       }
-    }
-    preferCodecs(pc)
-    await applySenderParams()
-    await negotiate()
-  }, [applySenderParams, ensurePeerConnection, negotiate, preferCodecs])
+      await applySenderParams()
+    },
+    [applySenderParams, ensureConnection, negotiate, preferCodecs],
+  )
 
   const handleSignal = useCallback(
     async (signal: Signal) => {
       if (signal.from === myId.current) return
       if (signal.type === 'hello') {
-        setPeer({ id: signal.from, nick: signal.nick, live: signal.live })
+        upsertPeer({ id: signal.from, nick: signal.nick, live: signal.live })
         sendStreamState()
-        if (localLiveRef.current) await attachLocalTracks()
+        if (localLiveRef.current) await attachLocalTracks(signal.from)
         return
       }
       if (signal.type === 'stream-state') {
-        setPeer((p) =>
-          p && p.id === signal.from ? { ...p, nick: signal.nick, live: signal.live } : p,
-        )
-        setRemoteLive(signal.live)
-        setRemoteHasAudio(signal.hasAudio)
+        upsertPeer({
+          id: signal.from,
+          nick: signal.nick,
+          live: signal.live,
+          hasAudio: signal.hasAudio,
+        })
         return
       }
       if (signal.type === 'bye') {
-        if (peerIdRef.current === signal.from) {
-          peerIdRef.current = null
-          setPeer(null)
-          closePeerConnection()
-        }
+        const nickLeft = peersRef.current.get(signal.from)?.nick
+        closePeer(signal.from)
+        if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
         return
       }
+      /* offer, answer e ice são endereçados: o broadcast chega em todos,
+         mas só o destinatário processa */
+      if (signal.to !== myId.current) return
       if (signal.type === 'ice') {
-        const pc = pcRef.current
-        if (pc?.remoteDescription) {
+        const conn = connsRef.current.get(signal.from)
+        if (conn?.pc.remoteDescription) {
           try {
-            await pc.addIceCandidate(signal.candidate)
+            await conn.pc.addIceCandidate(signal.candidate)
           } catch {
-            if (!ignoreOfferRef.current) {
-              /* candidato de uma negociação já substituída */
-            }
+            /* candidato de uma negociação já substituída */
           }
-        } else {
-          pendingIceRef.current.push(signal.candidate)
+        } else if (conn) {
+          conn.pendingIce.push(signal.candidate)
         }
         return
       }
-      /* offer / answer: negociação perfeita, quem tem o menor id é o educado */
-      const pc = ensurePeerConnection()
+      /* negociação perfeita por par: quem tem o menor id é o educado */
+      const conn = ensureConnection(signal.from)
+      const pc = conn.pc
       const polite = myId.current < signal.from
       try {
         if (signal.type === 'offer') {
-          const collision = makingOfferRef.current || pc.signalingState !== 'stable'
-          ignoreOfferRef.current = !polite && collision
-          if (ignoreOfferRef.current) return
+          const collision = conn.makingOffer || pc.signalingState !== 'stable'
+          conn.ignoreOffer = !polite && collision
+          if (conn.ignoreOffer) return
           await pc.setRemoteDescription(signal.description)
-          for (const candidate of pendingIceRef.current.splice(0)) {
+          for (const candidate of conn.pendingIce.splice(0)) {
             await pc.addIceCandidate(candidate).catch(() => undefined)
           }
           /* se eu também estou transmitindo, minhas faixas entram nesta resposta */
@@ -341,16 +404,17 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
             sendSignal({
               type: 'answer',
               from: myId.current,
+              to: signal.from,
               description: pc.localDescription.toJSON(),
             })
           }
-          await applySenderParams()
+          await applySenderParams(signal.from)
         } else {
           await pc.setRemoteDescription(signal.description)
-          for (const candidate of pendingIceRef.current.splice(0)) {
+          for (const candidate of conn.pendingIce.splice(0)) {
             await pc.addIceCandidate(candidate).catch(() => undefined)
           }
-          await applySenderParams()
+          await applySenderParams(signal.from)
         }
       } catch {
         setNotice('Falha ao negociar a conexão. Saia e entre na sala de novo.')
@@ -359,11 +423,12 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     [
       applySenderParams,
       attachLocalTracks,
-      closePeerConnection,
-      ensurePeerConnection,
+      closePeer,
+      ensureConnection,
       preferCodecs,
       sendSignal,
       sendStreamState,
+      upsertPeer,
     ],
   )
 
@@ -375,9 +440,8 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     setLocalLive(false)
     setLocalHasAudio(false)
     stream?.getTracks().forEach((t) => t.stop())
-    const pc = pcRef.current
-    if (pc) {
-      for (const sender of pc.getSenders()) {
+    for (const conn of connsRef.current.values()) {
+      for (const sender of conn.pc.getSenders()) {
         await sender.replaceTrack(null).catch(() => undefined)
       }
     }
@@ -464,15 +528,22 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
     [applySenderParams],
   )
 
-  /* estatísticas reais da conexão, uma vez a cada 2 segundos */
+  /* estatísticas reais: da primeira transmissão remota ao vivo, ou da
+     minha transmissão quando ninguém mais está ao vivo */
   useEffect(() => {
     if (phase !== 'ready') return
     const timer = window.setInterval(async () => {
-      const pc = pcRef.current
-      if (!pc) return
+      const livePeer = [...peersRef.current.values()].find((p) => p.live)
+      const conn = livePeer
+        ? connsRef.current.get(livePeer.id)
+        : [...connsRef.current.values()][0]
+      if (!conn) {
+        setStats(EMPTY_STATS)
+        return
+      }
       try {
-        const report = await pc.getStats()
-        let next: StreamStats = { ...EMPTY_STATS }
+        const report = await conn.pc.getStats()
+        const next: StreamStats = { ...EMPTY_STATS }
         let bytes: number | null = null
         report.forEach((stat) => {
           if (stat.type === 'candidate-pair' && stat.state === 'succeeded') {
@@ -485,7 +556,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
             (stat.type === 'inbound-rtp' || stat.type === 'outbound-rtp') &&
             stat.kind === 'video'
           if (!isVideo) return
-          const wantInbound = remoteLive
+          const wantInbound = Boolean(livePeer)
           if ((stat.type === 'inbound-rtp') !== wantInbound) return
           next.width = stat.frameWidth ?? null
           next.height = stat.frameHeight ?? null
@@ -513,13 +584,14 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       }
     }, 2000)
     return () => window.clearInterval(timer)
-  }, [phase, remoteLive])
+  }, [phase])
 
   /* entrada na sala */
   useEffect(() => {
     let cancelled = false
     let heartbeat: number | null = null
     const myPeerId = myId.current
+    const conns = connsRef.current
     const supabase = getSupabase()
 
     async function init() {
@@ -594,29 +666,27 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
         const others = Object.values(state)
           .flat()
           .filter((p) => p.peerId !== myId.current)
-        const other = others[0]
-        if (other) {
-          if (peerIdRef.current !== other.peerId) {
-            if (peerIdRef.current) closePeerConnection()
-            peerIdRef.current = other.peerId
-            setPeer({ id: other.peerId, nick: other.nick, live: other.live })
+        const presentIds = new Set(others.map((p) => p.peerId))
+
+        for (const other of others) {
+          const isNew = !peersRef.current.has(other.peerId)
+          upsertPeer({ id: other.peerId, nick: other.nick, live: other.live })
+          if (isNew) {
             sendSignal({
               type: 'hello',
               from: myId.current,
               nick,
               live: localLiveRef.current,
             })
-            if (localLiveRef.current) void attachLocalTracks()
-          } else {
-            setPeer((p) =>
-              p ? { ...p, nick: other.nick, live: other.live } : p,
-            )
+            if (localLiveRef.current) void attachLocalTracks(other.peerId)
           }
-        } else if (peerIdRef.current) {
-          peerIdRef.current = null
-          setPeer(null)
-          closePeerConnection()
-          setNotice('A outra pessoa saiu da sala.')
+        }
+        for (const knownId of [...peersRef.current.keys()]) {
+          if (!presentIds.has(knownId)) {
+            const nickLeft = peersRef.current.get(knownId)?.nick
+            closePeer(knownId)
+            if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
+          }
         }
       })
 
@@ -647,28 +717,26 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       localStreamRef.current?.getTracks().forEach((t) => t.stop())
       localStreamRef.current = null
       localLiveRef.current = false
-      closePeerConnection()
+      for (const peerId of [...conns.keys()]) closePeer(peerId)
       const channel = channelRef.current
       channelRef.current = null
       if (channel) void supabase.removeChannel(channel)
       void supabase.rpc('leave_room', { p_code: code })
     }
     // handleSignal e amigos são estáveis o bastante para a vida da sala;
-    // reexecutar este efeito derrubaria a conexão.
+    // reexecutar este efeito derrubaria as conexões.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, nick, mode])
 
   return {
     phase,
     error,
-    peer,
+    peers,
     connection,
     localStream,
-    remoteStream,
+    remoteStreams,
     localLive,
     localHasAudio,
-    remoteLive,
-    remoteHasAudio,
     quality,
     setQuality,
     notice,

@@ -51,7 +51,7 @@ export function Home({ initialCode, onEnter }: Props) {
           <div>
             <div className="section-label">
               <span className="num">01/</span>
-              <span className="hud">Transmissão privada · 2 pessoas</span>
+              <span className="hud">Transmissão privada · até 4 pessoas</span>
             </div>
             <h1>Sua tela, direto para a outra pessoa.</h1>
             <p className="lede">
@@ -97,7 +97,7 @@ export function Home({ initialCode, onEnter }: Props) {
             </div>
             <h2>Criar uma sala</h2>
             <p className="hint">
-              Gera um link privado para duas pessoas. Quem tiver o link entra,
+              Gera um link privado para até quatro pessoas. Quem tiver o link entra,
               ninguém mais.
             </p>
             <button
