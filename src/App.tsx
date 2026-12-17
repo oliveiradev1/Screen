@@ -7,6 +7,7 @@ import {
   isDiscordUser,
   mergeProfiles,
   profileFromUser,
+  stripDiscordTokensFromStorage,
   type DiscordProfile,
 } from './lib/discord'
 import {
@@ -124,7 +125,9 @@ export default function App() {
          própria pessoa, uma vez por login, só em memória */
       if (authSession?.provider_token && profileForUser.current !== user.id) {
         profileForUser.current = user.id
-        const fresh = await fetchDiscordProfile(authSession.provider_token)
+        const providerToken = authSession.provider_token
+        stripDiscordTokensFromStorage()
+        const fresh = await fetchDiscordProfile(providerToken)
         if (!cancelled && fresh && profileForUser.current === user.id) {
           setDiscordProfile((current) => mergeProfiles(current ?? base, fresh))
         }

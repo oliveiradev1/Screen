@@ -219,4 +219,25 @@ export async function signOutDiscord(): Promise<void> {
   await getSupabase().auth.signOut()
 }
 
+/* A biblioteca do Supabase salva a sessão inteira no navegador,
+   incluindo o token do Discord. Como ele só serve para buscar o
+   perfil uma vez, removemos só esses dois campos da cópia salva.
+   A sessão do Screen continua válida sem eles. */
+export function stripDiscordTokensFromStorage(): void {
+  if (!supabaseUrl) return
+  try {
+    const ref = new URL(supabaseUrl).hostname.split('.')[0]
+    const key = `sb-${ref}-auth-token`
+    const raw = localStorage.getItem(key)
+    if (!raw) return
+    const stored = JSON.parse(raw) as Record<string, unknown>
+    if (!('provider_token' in stored) && !('provider_refresh_token' in stored)) return
+    delete stored.provider_token
+    delete stored.provider_refresh_token
+    localStorage.setItem(key, JSON.stringify(stored))
+  } catch {
+    /* se o formato mudar, a sessão segue como a biblioteca salvou */
+  }
+}
+
 export type { Session }
