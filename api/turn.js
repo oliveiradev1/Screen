@@ -12,8 +12,8 @@ export default async function handler(req, res) {
     return
   }
 
-  const turnKeyId = process.env.TURN_KEY_ID
-  const turnKeyToken = process.env.TURN_KEY_API_TOKEN
+  const turnKeyId = process.env.TURN_KEY_ID?.trim()
+  const turnKeyToken = process.env.TURN_KEY_API_TOKEN?.trim()
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
   const supabaseKey =
     process.env.SUPABASE_PUBLISHABLE_KEY ||
@@ -66,7 +66,9 @@ export default async function handler(req, res) {
       },
     )
     if (!turnRes.ok) {
-      res.status(502).json({ error: 'turn_provider_error' })
+      res
+        .status(502)
+        .json({ error: 'turn_provider_error', providerStatus: turnRes.status })
       return
     }
     const data = await turnRes.json()
