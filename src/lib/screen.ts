@@ -64,8 +64,8 @@ export function qualityById(id: QualityId): Quality {
   return QUALITIES.find((q) => q.id === id) ?? QUALITIES[1]
 }
 
-export function iceServers(): RTCIceServer[] {
-  const servers: RTCIceServer[] = [
+export function stunServers(): RTCIceServer[] {
+  return [
     {
       urls: [
         'stun:stun.l.google.com:19302',
@@ -74,13 +74,34 @@ export function iceServers(): RTCIceServer[] {
       ],
     },
   ]
-  const turnUrl = import.meta.env.VITE_TURN_URL as string | undefined
-  const turnUser = import.meta.env.VITE_TURN_USERNAME as string | undefined
-  const turnCredential = import.meta.env.VITE_TURN_CREDENTIAL as string | undefined
-  if (turnUrl && turnUser && turnCredential) {
-    servers.push({ urls: turnUrl, username: turnUser, credential: turnCredential })
+}
+
+/* Pede credenciais temporárias de relay (TURN) à função /api/turn,
+   que só entrega para membros da sala. Sem relay configurado, a
+   conexão segue só com STUN e pode falhar em redes com CGNAT. */
+export async function fetchIceServers(code: string): Promise<RTCIceServer[]> {
+  try {
+    const supabase = getSupabase()
+    const { data } = await supabase.auth.getSession()
+    const token = data.session?.access_token
+    if (!token) return stunServers()
+    const res = await fetch('/api/turn', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ code }),
+    })
+    if (!res.ok) return stunServers()
+    const body = (await res.json()) as { iceServers?: RTCIceServer[] }
+    if (Array.isArray(body.iceServers) && body.iceServers.length > 0) {
+      return [...stunServers(), ...body.iceServers]
+    }
+  } catch {
+    /* relay é reforço, não pré-requisito para tentar conectar */
   }
-  return servers
+  return stunServers()
 }
 
 export function formatBitrate(bps: number | null): string {

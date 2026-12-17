@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import {
+  fetchIceServers,
   getSupabase,
-  iceServers,
   qualityById,
+  stunServers,
   type QualityId,
 } from '../lib/screen'
 
@@ -72,6 +73,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
   const makingOfferRef = useRef(false)
   const ignoreOfferRef = useRef(false)
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([])
+  const iceServersRef = useRef<RTCIceServer[]>(stunServers())
   const statsPrevRef = useRef<{ bytes: number; at: number } | null>(null)
   const restartTimerRef = useRef<number | null>(null)
 
@@ -186,7 +188,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
   const ensurePeerConnection = useCallback((): RTCPeerConnection => {
     if (pcRef.current) return pcRef.current
     const pc = new RTCPeerConnection({
-      iceServers: iceServers(),
+      iceServers: iceServersRef.current,
       bundlePolicy: 'max-bundle',
     })
     pcRef.current = pc
@@ -236,7 +238,7 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
       } else if (state === 'failed') {
         setConnection('failed')
         setNotice(
-          'A conexão direta falhou. Uma das redes provavelmente exige relay (TURN), que não está configurado. Tente outra rede ou configure um TURN gratuito no .env.',
+          'A conexão falhou. Uma das redes provavelmente bloqueia a ligação direta e o relay não deu conta. Tente de novo ou troque de rede (sair do Wi-Fi para os dados móveis, por exemplo).',
         )
       }
     }
@@ -564,6 +566,16 @@ export function useScreenRoom(code: string, nick: string, mode: 'create' | 'join
         setError('A sala recusou a entrada. Crie uma sala nova e compartilhe o link de novo.')
         return
       }
+
+      /* credenciais de relay antes de qualquer negociação, com teto
+         de espera para não travar a entrada na sala */
+      iceServersRef.current = await Promise.race([
+        fetchIceServers(code),
+        new Promise<RTCIceServer[]>((resolve) =>
+          window.setTimeout(() => resolve(stunServers()), 5000),
+        ),
+      ])
+      if (cancelled) return
 
       const channel = supabase.channel(`screen:${code}`, {
         config: {
