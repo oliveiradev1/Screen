@@ -158,6 +158,17 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
               em <strong>1080p ou mais</strong>, de navegador para navegador.
               Cadastro opcional, sem chat, sem câmera. A voz continua onde já está.
             </p>
+      <section className="home-showcase" aria-label="A sala por dentro">
+        <figure>
+          <img
+            src="/sala-demo.png"
+            alt="Sala do Screen com uma transmissão de tela ao vivo e o painel de pessoas ao lado"
+            width={1624}
+            height={969}
+            loading="lazy"
+          />
+        </figure>
+      </section>
           </div>
         </section>
 
@@ -199,8 +210,8 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
                       className="avatar"
                       src={discordProfile.avatarUrl}
                       alt=""
-                      width={34}
-                      height={34}
+                      width={1624}
+            height={969}
                       referrerPolicy="no-referrer"
                     />
                   )}
