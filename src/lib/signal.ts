@@ -33,6 +33,22 @@ export type Signal = ({ sig?: string; ts?: number; nonce?: string } & (
     }
   | { type: 'bye'; from: string }
   | {
+      type: 'queue'
+      from: string
+      items: { id: string; videoId: string; nick: string }[]
+      skipVotes: string[]
+      rev: number
+    }
+  | {
+      type: 'kick'
+      from: string
+      targetId: string
+      targetNick: string
+      yes: string[]
+      no: string[]
+      rev: number
+    }
+  | {
       type: 'streaming'
       from: string
       videoId: string | null
@@ -104,7 +120,7 @@ export function validateSignal(raw: unknown): Signal | null {
         raw.videoId === null
           ? null
           : typeof raw.videoId === 'string' &&
-              /^[A-Za-z0-9_-]{11}$/.test(raw.videoId)
+              /^[A-Za-z0-9_-]{6,32}$/.test(raw.videoId)
             ? raw.videoId
             : undefined
       if (videoId === undefined) return null
@@ -122,6 +138,62 @@ export function validateSignal(raw: unknown): Signal | null {
         playing: raw.playing === true,
         position,
         control: raw.control === 'anyone' ? 'anyone' : 'owner',
+        rev:
+          typeof raw.rev === 'number' && Number.isFinite(raw.rev)
+            ? raw.rev
+            : 0,
+        sig,
+        ts,
+        nonce,
+      }
+    }
+    case 'kick': {
+      const targetId = peerId(raw.targetId)
+      if (!targetId) return null
+      const votes = (v: unknown) =>
+        Array.isArray(v)
+          ? v.filter((x): x is string => typeof x === 'string' && UUID_RE.test(x)).slice(0, 4)
+          : []
+      return {
+        type: 'kick',
+        from,
+        targetId,
+        targetNick: nick(raw.targetNick),
+        yes: votes(raw.yes),
+        no: votes(raw.no),
+        rev: typeof raw.rev === 'number' && Number.isFinite(raw.rev) ? raw.rev : 0,
+        sig,
+        ts,
+        nonce,
+      }
+    }
+    case 'queue': {
+      const items = Array.isArray(raw.items)
+        ? raw.items
+            .filter(
+              (i): i is Record<string, unknown> =>
+                isRecord(i) &&
+                typeof i.id === 'string' &&
+                typeof i.videoId === 'string' &&
+                /^[A-Za-z0-9_-]{11}$/.test(i.videoId),
+            )
+            .slice(0, 20)
+            .map((i) => ({
+              id: String(i.id).slice(0, 40),
+              videoId: String(i.videoId),
+              nick: nick(i.nick),
+            }))
+        : []
+      const skipVotes = Array.isArray(raw.skipVotes)
+        ? raw.skipVotes.filter(
+            (v): v is string => typeof v === 'string' && UUID_RE.test(v),
+          ).slice(0, 4)
+        : []
+      return {
+        type: 'queue',
+        from,
+        items,
+        skipVotes,
         rev:
           typeof raw.rev === 'number' && Number.isFinite(raw.rev)
             ? raw.rev
