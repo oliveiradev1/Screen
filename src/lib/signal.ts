@@ -73,7 +73,7 @@ function peerId(value: unknown): string | null {
 }
 
 function nick(value: unknown): string {
-  return typeof value === 'string' ? value.slice(0, 24) : 'Alguém'
+  return typeof value === 'string' ? value.slice(0, 24) : 'Someone'
 }
 
 export function validateSignal(raw: unknown): Signal | null {

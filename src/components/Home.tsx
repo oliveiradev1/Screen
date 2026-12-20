@@ -13,7 +13,10 @@ import {
   normalizeRoomCode,
 } from '../lib/screen'
 
+import { L as LT, type Lang } from '../lib/i18n'
+
 interface Props {
+  lang: Lang
   initialCode: string
   initialError?: string | null
   discordProfile: DiscordProfile | null
@@ -30,13 +33,14 @@ function oauthErrorFromUrl(): string | null {
     const description = params.get('error_description') ?? params.get('error')
     if (!description) return null
     window.history.replaceState(null, '', window.location.pathname)
-    return 'O login com Discord não foi concluído. Dá para tentar de novo ou entrar só com nick.'
+    return LT('O login com Discord não foi concluído. Dá para tentar de novo ou entrar só com nick.', 'Discord sign-in was not completed. Try again or join with a nick only.')
   } catch {
     return null
   }
 }
 
-export function Home({ initialCode, initialError, discordProfile, onEnter }: Props) {
+export function Home({ lang, initialCode, initialError, discordProfile, onEnter }: Props) {
+  const L = (pt: string, en: string) => (lang === 'pt' ? pt : en)
   const [savedNick] = useState(() => {
     try {
       return localStorage.getItem('screen:nick') ?? ''
@@ -78,7 +82,7 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
       const enabled = await isDiscordProviderEnabled()
       if (!enabled) {
         setError(
-          'O login com Discord ainda não foi ligado neste Screen. Dá para entrar só com nick normalmente; quem mantém o site precisa habilitar o provedor Discord no Supabase.',
+          LT('O login com Discord ainda não foi ligado neste Screen. Dá para entrar só com nick normalmente; quem mantém o site precisa habilitar o provedor Discord no Supabase.', 'Discord sign-in is not enabled on this Screen yet. Join with a nick only.'),
         )
         return
       }
@@ -94,7 +98,7 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
       const message = await signInWithDiscord(redirectTo)
       if (message) {
         setError(
-          'Não consegui abrir o login com Discord. Dá para tentar de novo ou entrar só com nick.',
+          LT('Não consegui abrir o login com Discord. Dá para tentar de novo ou entrar só com nick.', 'Could not open Discord sign-in. Try again or join with a nick only.'),
         )
       }
     } finally {
@@ -116,7 +120,7 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
 
   function requireNick(): boolean {
     if (!cleanNick) {
-      setError('Escolha um nick primeiro. Pode ser qualquer um, ele só aparece na sala.')
+      setError(LT('Escolha um nick primeiro. Pode ser qualquer um, ele só aparece na sala.', 'Pick a nick first. Any nick works, it only shows in the room.'))
       return false
     }
     try {
@@ -137,7 +141,7 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
     if (!requireNick()) return
     const normalized = normalizeRoomCode(code)
     if (!isValidRoomCode(normalized)) {
-      setError('Esse código não tem o formato de uma sala do Screen. Confira e tente de novo.')
+      setError(LT('Esse código não tem o formato de uma sala do Screen. Confira e tente de novo.', 'That code does not match a Screen room format. Check it and try again.'))
       return
     }
     onEnter(normalized, cleanNick, 'join')
@@ -150,19 +154,17 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
           <div>
             <div className="section-label">
               <span className="num">01/</span>
-              <span className="hud">Transmissão privada · até 4 pessoas</span>
+              <span className="hud">{L('Transmissão privada · até 4 pessoas', 'Private streaming · up to 4 people')}</span>
             </div>
-            <h1>Sua tela, direto para a outra pessoa.</h1>
+            <h1>{L('Sua tela, direto para a outra pessoa.', 'Your screen, straight to the other person.')}</h1>
             <p className="lede">
-              Crie uma sala, mande o link no Discord e transmita tela e áudio
-              em <strong>1080p ou mais</strong>, de navegador para navegador.
-              Cadastro opcional, sem chat, sem câmera. A voz continua onde já está.
+{L('Crie uma sala, mande o link no Discord e transmita tela e áudio em 1080p ou mais, de navegador para navegador. Cadastro opcional, sem chat, sem câmera. A voz continua onde já está.', 'Create a room, send the link on Discord and stream screen and audio in 1080p or more, browser to browser. Optional sign-up, no chat, no camera. Voice stays where it already is.')}
             </p>
-      <section className="home-showcase" aria-label="A sala por dentro">
+      <section className="home-showcase" aria-label={L('A sala por dentro', 'Inside the room')}>
         <figure>
           <img
             src="/sala-demo.png"
-            alt="Sala do Screen com uma transmissão de tela ao vivo e o painel de pessoas ao lado"
+            alt={L('Sala do Screen com uma transmissão de tela ao vivo e o painel de pessoas ao lado', 'Screen room with a live screen stream and the people panel beside it')}
             width={1624}
             height={969}
             loading="lazy"
@@ -176,7 +178,7 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
           <section className="form-block">
             <div className="section-label">
               <span className="num">02/</span>
-              <span className="hud">Quem é você</span>
+              <span className="hud">{L('Quem é você', 'Who are you')}</span>
             </div>
             <div className="field">
               <label className="hud" htmlFor="nick">
@@ -187,7 +189,7 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
                   id="nick"
                   value={nick}
                   onChange={(e) => setTypedNick(e.target.value)}
-                  placeholder="Ex.: Oli"
+                  placeholder={L('Ex.: Oli', 'E.g. Oli')}
                   maxLength={24}
                   autoComplete="nickname"
                   autoFocus={Boolean(initialCode)}
@@ -199,7 +201,7 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
                     onClick={() => void loginDiscord()}
                     disabled={!isConfigured || discordBusy}
                   >
-                    {discordBusy ? 'Abrindo o Discord…' : 'Entrar com Discord'}
+                    {discordBusy ? L('Abrindo o Discord…', 'Opening Discord…') : L('Entrar com Discord', 'Sign in with Discord')}
                   </button>
                 )}
               </div>
@@ -230,14 +232,12 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
                     disabled={discordBusy}
                   >
                     <LogOut size={15} aria-hidden />
-                    Usar só nick
+                    {L('Usar só nick', 'Use nick only')}
                   </button>
                 </div>
               ) : (
                 <p className="hint discord-hint">
-                  Login opcional. Com Discord, seu avatar e banner aparecem
-                  ao clicar no seu nome na sala. Nada do perfil fica salvo
-                  no banco; sem login, entra só com nick.
+{L('Login opcional. Com Discord, seu avatar e banner aparecem ao clicar no seu nome na sala. Nada do perfil fica salvo no banco; sem login, entra só com nick.', 'Optional sign-in. With Discord, your avatar and banner show when someone clicks your name in the room. Nothing is saved; without it, join with a nick only.')}
                 </p>
               )}
             </div>
@@ -246,12 +246,11 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
           <section className="form-block">
             <div className="section-label">
               <span className="num">03/</span>
-              <span className="hud">Nova sala</span>
+              <span className="hud">{L('Nova sala', 'New room')}</span>
             </div>
-            <h2>Criar uma sala</h2>
+            <h2>{L('Criar uma sala', 'Create a room')}</h2>
             <p className="hint">
-              Gera um link privado para até quatro pessoas. Quem tiver o link entra,
-              ninguém mais.
+{L('Gera um link privado para até quatro pessoas. Quem tiver o link entra, ninguém mais.', 'Generates a private link for up to four people. Whoever has the link joins, nobody else.')}
             </p>
             <button
               type="button"
@@ -260,21 +259,21 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
               disabled={!isConfigured}
             >
               <MonitorUp size={18} aria-hidden />
-              Criar sala
+              {L('Criar sala', 'Create room')}
             </button>
           </section>
 
           <section className="form-block">
             <div className="section-label">
               <span className="num">04/</span>
-              <span className="hud">Sala existente</span>
+              <span className="hud">{L('Sala existente', 'Existing room')}</span>
             </div>
-            <h2>Entrar com código</h2>
-            <p className="hint">Recebeu um código em vez do link? Cola aqui.</p>
+            <h2>{L('Entrar com código', 'Join with a code')}</h2>
+            <p className="hint">{L('Recebeu um código em vez do link? Cola aqui.', 'Got a code instead of a link? Paste it here.')}</p>
             <form onSubmit={joinRoom}>
               <div className="field">
                 <label className="hud" htmlFor="room-code">
-                  Código da sala
+                  {L('Código da sala', 'Room code')}
                 </label>
                 <input
                   id="room-code"
@@ -287,7 +286,7 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
                 />
               </div>
               <button type="submit" className="btn ghost wide" disabled={!isConfigured}>
-                Entrar na sala
+                {L('Entrar na sala', 'Join room')}
                 <ArrowRight size={17} aria-hidden />
               </button>
             </form>
@@ -309,42 +308,42 @@ export function Home({ initialCode, initialError, discordProfile, onEnter }: Pro
         </div>
       </div>
 
-      <section className="home-steps" aria-label="Como funciona">
+      <section className="home-steps" aria-label={L('Como funciona', 'How it works')}>
         <div>
           <span className="num">01</span>
           <p>
-            Crie a sala <span>e escolha seu nick.</span>
+            {L('Crie a sala e escolha seu nick.', 'Create the room and pick your nick.')}
           </p>
         </div>
         <div>
           <span className="num">02</span>
           <p>
-            Compartilhe o link <span>no Discord, como sempre.</span>
+            {L('Compartilhe o link no Discord, como sempre.', 'Share the link on Discord, as always.')}
           </p>
         </div>
         <div>
           <span className="num">03</span>
           <p>
-            Transmita a tela <span>com áudio, em até 4K se der.</span>
+            {L('Transmita a tela com áudio, em até 4K se der.', 'Stream your screen with audio, up to 4K if possible.')}
           </p>
         </div>
       </section>
 
       <footer className="home-foot">
-        <span className="hud">Vídeo e áudio vão direto entre os navegadores</span>
+        <span className="hud">{L('Vídeo e áudio vão direto entre os navegadores', 'Video and audio go straight between browsers')}</span>
         <nav className="foot-links" aria-label="Links">
-          <a href="/sobre">Como funciona</a>
-          <a href="/privacidade">Privacidade</a>
-          <a href="/termos">Termos</a>
+          <a href="/sobre">{L('Como funciona', 'How it works')}</a>
+          <a href="/privacidade">{L('Privacidade', 'Privacy')}</a>
+          <a href="/termos">{L('Termos', 'Terms')}</a>
           <a
             href="https://github.com/oliveiradev1/Screen"
             target="_blank"
             rel="noreferrer"
           >
-            Código no GitHub
+            {L('Código no GitHub', 'Code on GitHub')}
           </a>
         </nav>
-        <span className="hud">Nada é gravado · nada fica salvo</span>
+        <span className="hud">{L('Nada é gravado · nada fica salvo', 'Nothing is recorded · nothing is saved')}</span>
       </footer>
     </main>
   )

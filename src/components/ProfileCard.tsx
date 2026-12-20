@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { X } from 'lucide-react'
 import type { DiscordProfile } from '../lib/discord'
+import { L } from '../lib/i18n'
 
 interface Props {
   nick: string
@@ -35,7 +36,7 @@ export function ProfileCard({ nick, profile, live, isSelf, onClose, onKick }: Pr
         className="profile-card"
         role="dialog"
         aria-modal="true"
-        aria-label={`Perfil de ${displayName}`}
+        aria-label={`${L('Perfil de', 'Profile of')} ${displayName}`}
         onClick={(event) => event.stopPropagation()}
       >
         <div
@@ -56,7 +57,7 @@ export function ProfileCard({ nick, profile, live, isSelf, onClose, onKick }: Pr
           <button
             type="button"
             className="profile-close"
-            aria-label="Fechar perfil"
+            aria-label={L(L('Fechar perfil', 'Close profile'), 'Close profile')}
             onClick={onClose}
             autoFocus
           >
@@ -81,18 +82,17 @@ export function ProfileCard({ nick, profile, live, isSelf, onClose, onKick }: Pr
           )}
           <h2>
             {displayName}
-            {isSelf ? ' (você)' : ''}
+            {isSelf ? ` (${L('você', 'you')})` : ''}
           </h2>
           {profile?.username && <p className="profile-username">@{profile.username}</p>}
-          <p className="hud">{live ? 'Ao vivo agora' : 'Na sala'}</p>
+          <p className="hud">{live ? L('Ao vivo agora', 'Live now') : L('Na sala', 'In the room')}</p>
           {profile ? (
             <p className="profile-note">
-              Perfil do Discord, mostrado só enquanto a pessoa está na sala.
-              Nada fica salvo.
+{L('Perfil do Discord, mostrado só enquanto a pessoa está na sala. Nada fica salvo.', 'Discord profile, shown only while the person is in the room. Nothing is saved.')}
             </p>
           ) : (
             <p className="profile-note">
-              Entrou só com nick, sem conectar o Discord.
+              {L('Entrou só com nick, sem conectar o Discord.', 'Joined with a nick only, without connecting Discord.')}
             </p>
           )}
           {onKick && (
