@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { L } from '../lib/i18n'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import {
   sanitizeDiscordProfile,
@@ -96,6 +97,8 @@ export function useScreenRoom(
   const [localLive, setLocalLive] = useState(false)
   const [localHasAudio, setLocalHasAudio] = useState(false)
   const [quality, setQualityState] = useState<QualityId>('1080p')
+  const [gameMode, setGameModeState] = useState(false)
+  const gameModeRef = useRef(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [events, setEvents] = useState<string[]>([])
   const [startingShare, setStartingShare] = useState(false)
@@ -157,7 +160,7 @@ export function useScreenRoom(
         setEvents((e) => [`${info.nick} entrou`, ...e].slice(0, 6))
       }
       peersRef.current.set(info.id, {
-        nick: 'Alguém',
+        nick: L('Alguém', 'Someone'),
         live: false,
         hasAudio: false,
         profile: null,
@@ -360,16 +363,16 @@ current.controllerId !== myId.current
     if (kick.yes.length >= needed) {
       if (kick.targetId === myId.current) {
         setKicked(true)
-        setNotice('A sala votou para você sair.')
+        setNotice(L('A sala votou para você sair.', 'The room voted you out.'))
       } else {
-        setNotice(`${kick.targetNick} foi removido da sala.`)
+        setNotice(L(`${kick.targetNick} foi removido da sala.`, `${kick.targetNick} was removed from the room.`))
       }
       kickRef.current = null
       setKick(null)
       return
     }
     if (kick.no.length >= needed) {
-      setNotice(`A votação para remover ${kick.targetNick} não passou.`)
+      setNotice(L(`A votação para remover ${kick.targetNick} não passou.`, `The vote to remove ${kick.targetNick} did not pass.`))
       kickRef.current = null
       setKick(null)
       return
@@ -452,7 +455,7 @@ current.controllerId !== myId.current
                   ? 1.5
                   : 1
             params.degradationPreference =
-              bitrateFactorRef.current < 0.8
+              gameModeRef.current || bitrateFactorRef.current < 0.8
                 ? 'maintain-framerate'
                 : 'maintain-resolution'
           } else {
@@ -466,13 +469,27 @@ current.controllerId !== myId.current
     }
   }, [])
 
+  const setGameMode = useCallback(
+    (on: boolean) => {
+      gameModeRef.current = on
+      setGameModeState(on)
+      const track = localStreamRef.current?.getVideoTracks()[0]
+      if (track) track.contentHint = on ? 'motion' : 'detail'
+      void applySenderParams()
+    },
+    [applySenderParams],
+  )
+
   const preferCodecs = useCallback((pc: RTCPeerConnection) => {
     if (!('getCapabilities' in RTCRtpSender)) return
     const caps = RTCRtpSender.getCapabilities('video')
     if (!caps) return
     const rank = (mime: string) => {
       const m = mime.toLowerCase()
-      if (m.includes('vp9')) return 0
+      /* modo jogo: H.264 primeiro, porque a placa de vídeo codifica
+         e o processador fica livre para o jogo */
+      if (gameModeRef.current && m.includes('h264')) return 0
+      if (m.includes('vp9')) return gameModeRef.current ? 1 : 0
       if (m.includes('h264')) return 1
       if (m.includes('vp8')) return 2
       if (m.includes('av1')) return 3
@@ -533,7 +550,7 @@ current.controllerId !== myId.current
       if (conn.restartTimer) return
       if (conn.restartAttempts >= 3) {
         setNotice(
-          'Não consegui restabelecer a conexão com alguém da sala. Confira a internet dos dois lados, tente sair do Wi-Fi para os dados móveis ou saia e entre na sala de novo.',
+          L('Não consegui restabelecer a conexão com alguém da sala. Confira a internet dos dois lados, tente sair do Wi-Fi para os dados móveis ou saia e entre na sala de novo.', 'Could not restore the connection with someone in the room. Check both connections or leave and join again.'),
         )
         return
       }
@@ -660,12 +677,12 @@ current.controllerId !== myId.current
         const state = pc.connectionState
         if (state === 'connected') {
           conn.restartAttempts = 0
-          setNotice((n) => (n?.startsWith('Conexão') ? null : n))
+          setNotice((n) => (n?.startsWith(L('Conexão', 'Room connection')) || n?.startsWith('Unstable') ? null : n))
         } else if (state === 'disconnected') {
-          setNotice('Conexão instável com alguém da sala. Tentando reconectar.')
+          setNotice(L('Conexão instável com alguém da sala. Tentando reconectar.', 'Unstable connection with someone in the room. Reconnecting.'))
           scheduleRestart(peerId, conn, 4000)
         } else if (state === 'failed') {
-          setNotice('A conexão com alguém da sala caiu. Tentando restabelecer.')
+          setNotice(L('A conexão com alguém da sala caiu. Tentando restabelecer.', 'The connection with someone in the room dropped. Restoring it.'))
           scheduleRestart(peerId, conn, 1000)
         }
       }
@@ -707,7 +724,7 @@ current.controllerId !== myId.current
       }
       if (failed) {
         setNotice(
-          'Sua tela está capturada, mas não consegui ligar a transmissão para todo mundo. Confira a conexão e tente parar e transmitir de novo.',
+          L('Sua tela está capturada, mas não consegui ligar a transmissão para todo mundo. Confira a conexão e tente parar e transmitir de novo.', 'Your screen is captured, but the stream could not reach everyone. Check the connection and try again.'),
         )
       }
       await applySenderParams()
@@ -755,7 +772,7 @@ current.controllerId !== myId.current
       if (signal.type === 'hello') {
         upsertPeer({
           id: signal.from,
-          nick: String(signal.nick ?? 'Alguém').slice(0, 24),
+          nick: String(signal.nick ?? L('Alguém', 'Someone')).slice(0, 24),
           live: Boolean(signal.live),
           profile: sanitizeDiscordProfile(signal.profile),
         })
@@ -829,7 +846,7 @@ current.controllerId !== myId.current
       if (signal.type === 'stream-state') {
         upsertPeer({
           id: signal.from,
-          nick: String(signal.nick ?? 'Alguém').slice(0, 24),
+          nick: String(signal.nick ?? L('Alguém', 'Someone')).slice(0, 24),
           live: Boolean(signal.live),
           hasAudio: Boolean(signal.hasAudio),
           profile: sanitizeDiscordProfile(signal.profile),
@@ -847,7 +864,7 @@ current.controllerId !== myId.current
         const nickLeft = peersRef.current.get(signal.from)?.nick
         closePeer(signal.from)
         signalLimiterRef.current.forget(signal.from)
-        if (nickLeft) { setNotice(`${nickLeft} saiu da sala.`); setEvents((e) => [`${nickLeft} saiu`, ...e].slice(0, 6)) }
+        if (nickLeft) { setNotice(L(`${nickLeft} saiu da sala.`, `${nickLeft} left the room.`)); setEvents((e) => [L(`${nickLeft} saiu`, `${nickLeft} left`), ...e].slice(0, 6)) }
         return
       }
       /* offer, answer e ice são endereçados: o broadcast chega em todos,
@@ -925,7 +942,7 @@ current.controllerId !== myId.current
           await applySenderParams(signal.from)
         }
       } catch {
-        setNotice('Falha ao negociar a conexão. Saia e entre na sala de novo.')
+        setNotice(L('Falha ao negociar a conexão. Saia e entre na sala de novo.', 'Connection negotiation failed. Leave and join the room again.'))
       }
     },
     [
@@ -966,7 +983,7 @@ current.controllerId !== myId.current
     setNotice(null)
     if (!navigator.mediaDevices?.getDisplayMedia) {
       setNotice(
-        'Este navegador não captura tela. No celular dá para assistir; para transmitir, use Chrome ou Edge no computador.',
+        L('Este navegador não captura tela. No celular dá para assistir; para transmitir, use Chrome ou Edge no computador.', 'This browser cannot capture the screen. Phones can watch; to stream, use Chrome or Edge on a computer.'),
       )
       return
     }
@@ -977,7 +994,7 @@ current.controllerId !== myId.current
         video: {
           width: { ideal: q.width },
           height: { ideal: q.height },
-          frameRate: { ideal: 30, max: 60 },
+          frameRate: { ideal: gameModeRef.current ? 60 : 30, max: 60 },
         },
         audio: {
           echoCancellation: false,
@@ -994,15 +1011,15 @@ current.controllerId !== myId.current
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         setNotice(
-          'Compartilhamento cancelado ou negado. Nada foi transmitido. Para tentar de novo, aperte Transmitir e escolha uma aba, janela ou a tela inteira.',
+          L('Compartilhamento cancelado ou negado. Nada foi transmitido. Para tentar de novo, aperte Transmitir e escolha uma aba, janela ou a tela inteira.', 'Sharing cancelled or denied. Nothing was streamed.'),
         )
       } else if (err instanceof DOMException && err.name === 'NotReadableError') {
         setNotice(
-          'O navegador não conseguiu ler a tela escolhida. Feche programas de captura abertos e tente compartilhar uma aba.',
+          L('O navegador não conseguiu ler a tela escolhida. Feche programas de captura abertos e tente compartilhar uma aba.', 'The browser could not read the chosen screen. Close capture programs and try sharing a tab.'),
         )
       } else {
         setNotice(
-          'Não foi possível capturar a tela neste navegador. Tente no Chrome ou Edge do computador.',
+          L('Não foi possível capturar a tela neste navegador. Tente no Chrome ou Edge do computador.', 'Could not capture the screen in this browser. Try Chrome or Edge on a computer.'),
         )
       }
       return
@@ -1010,7 +1027,7 @@ current.controllerId !== myId.current
 
     const videoTrack = stream.getVideoTracks()[0]
     if (videoTrack) {
-      videoTrack.contentHint = 'detail'
+      videoTrack.contentHint = gameModeRef.current ? 'motion' : 'detail'
       videoTrack.onended = () => void stopShare()
     }
     const hasAudio = stream.getAudioTracks().length > 0
@@ -1021,7 +1038,7 @@ current.controllerId !== myId.current
     setLocalHasAudio(hasAudio)
     if (!hasAudio) {
       setNotice(
-        'Transmitindo sem áudio. Para mandar o som, compartilhe uma aba e marque a opção de compartilhar o áudio dela, ou compartilhe a tela inteira no Windows.',
+        L('Transmitindo sem áudio. Para mandar o som, compartilhe uma aba e marque a opção de compartilhar o áudio dela, ou compartilhe a tela inteira no Windows.', 'Streaming without audio. Share a tab with its audio checked, or the whole screen on Windows.'),
       )
     }
     sendStreamState()
@@ -1044,7 +1061,7 @@ current.controllerId !== myId.current
           .applyConstraints({
             width: { ideal: q.width },
             height: { ideal: q.height },
-            frameRate: { ideal: 30, max: 60 },
+            frameRate: { ideal: gameModeRef.current ? 60 : 30, max: 60 },
           })
           .catch(() => undefined)
       }
@@ -1082,7 +1099,7 @@ current.controllerId !== myId.current
           const nickLeft = peersRef.current.get(knownId)?.nick
           screenLog('presence-expired', { peer: shortId(knownId) })
           closePeer(knownId)
-          if (nickLeft) { setNotice(`${nickLeft} saiu da sala.`); setEvents((e) => [`${nickLeft} saiu`, ...e].slice(0, 6)) }
+          if (nickLeft) { setNotice(L(`${nickLeft} saiu da sala.`, `${nickLeft} left the room.`)); setEvents((e) => [L(`${nickLeft} saiu`, `${nickLeft} left`), ...e].slice(0, 6)) }
         }
       }
       const livePeer = [...peersRef.current.values()].find((p) => p.live)
@@ -1145,7 +1162,7 @@ current.controllerId !== myId.current
         /* congelamento: conectado mas sem quadros novos */
         if (livePeer && frozenRef.current.observe(frames, bytes, true)) {
           screenLog('stream-frozen', { peer: shortId(livePeer.id), relay })
-          setNotice('A transmissão travou. Tentando restabelecer a conexão.')
+          setNotice(L('A transmissão travou. Tentando restabelecer a conexão.', 'The stream froze. Restoring the connection.'))
           const frozenConn = connsRef.current.get(livePeer.id)
           if (frozenConn) scheduleRestart(livePeer.id, frozenConn, 500)
         } else if (!livePeer) {
@@ -1186,7 +1203,7 @@ current.controllerId !== myId.current
       if (!cancelled && phaseRef.current === 'joining') {
         setPhase('error')
         setError(
-          'A sala demorou demais para abrir. Confira sua internet e recarregue a página. Se continuar, peça um link novo para quem criou a sala.',
+          L('A sala demorou demais para abrir. Confira sua internet e recarregue a página. Se continuar, peça um link novo para quem criou a sala.', 'The room took too long to open. Check your internet and reload.'),
         )
       }
     }, 25_000)
@@ -1216,7 +1233,7 @@ current.controllerId !== myId.current
           if (!cancelled) {
             setPhase('error')
             setError(
-              'Esta sala já está aberta em outra aba deste navegador. Volte para aquela aba ou feche ela e recarregue esta página.',
+              L('Esta sala já está aberta em outra aba deste navegador. Volte para aquela aba ou feche ela e recarregue esta página.', 'This room is already open in another tab of this browser.'),
             )
           }
           return
@@ -1235,7 +1252,7 @@ current.controllerId !== myId.current
           if (!cancelled) {
             setPhase('error')
             setError(
-              'Não consegui preparar sua entrada na sala. Confira sua internet e recarregue a página.',
+              L('Não consegui preparar sua entrada na sala. Confira sua internet e recarregue a página.', 'Could not prepare your entry. Check your internet and reload.'),
             )
           }
           return
@@ -1256,7 +1273,7 @@ current.controllerId !== myId.current
       if (rpcError) {
         setPhase('error')
         setError(
-          'Não consegui falar com o serviço da sala. Confira sua internet, recarregue a página e tente de novo.',
+          L('Não consegui falar com o serviço da sala. Confira sua internet, recarregue a página e tente de novo.', 'Could not reach the room service. Check your internet and reload.'),
         )
         return
       }
@@ -1326,7 +1343,7 @@ current.controllerId !== myId.current
         if (!cancelled) {
           setPhase('error')
           setError(
-            'Não consegui ativar a proteção de identidade da sala. Confira sua internet e recarregue a página. Se continuar, o serviço da sala pode estar em manutenção.',
+            L('Não consegui ativar a proteção de identidade da sala. Confira sua internet e recarregue a página. Se continuar, o serviço da sala pode estar em manutenção.', 'Could not enable room identity protection. Check your internet and reload.'),
           )
         }
         return
@@ -1374,7 +1391,7 @@ current.controllerId !== myId.current
           const isNew = !peersRef.current.has(other.peerId)
           upsertPeer({
             id: other.peerId,
-            nick: String(other.nick ?? 'Alguém').slice(0, 24),
+            nick: String(other.nick ?? L('Alguém', 'Someone')).slice(0, 24),
             live: Boolean(other.live),
             profile: sanitizeDiscordProfile(other.profile),
           })
@@ -1409,7 +1426,7 @@ current.controllerId !== myId.current
           const nickLeft = peersRef.current.get(knownId)?.nick
           screenLog('presence-expired', { peer: shortId(knownId) })
           closePeer(knownId)
-          if (nickLeft) { setNotice(`${nickLeft} saiu da sala.`); setEvents((e) => [`${nickLeft} saiu`, ...e].slice(0, 6)) }
+          if (nickLeft) { setNotice(L(`${nickLeft} saiu da sala.`, `${nickLeft} left the room.`)); setEvents((e) => [L(`${nickLeft} saiu`, `${nickLeft} left`), ...e].slice(0, 6)) }
         }
       })
 
@@ -1421,7 +1438,7 @@ current.controllerId !== myId.current
           setPhase('ready')
           trackPresence()
           if (reconnected) {
-            setNotice('Conexão com a sala restabelecida.')
+            setNotice(L('Conexão com a sala restabelecida.', 'Room connection restored.'))
             sendSignal({
               type: 'hello',
               from: myId.current,
@@ -1440,11 +1457,11 @@ current.controllerId !== myId.current
           if (subscribedOnce) {
             /* queda transitória: o cliente tenta reconectar sozinho,
                não expulsa a pessoa da sala por isso */
-            setNotice('Conexão com a sala caiu. Tentando reconectar.')
+            setNotice(L('Conexão com a sala caiu. Tentando reconectar.', 'Room connection dropped. Reconnecting.'))
           } else {
             setPhase('error')
             setError(
-              'Não consegui abrir o canal da sala. Confira sua internet e recarregue a página. Se o link for antigo, peça um novo.',
+              L('Não consegui abrir o canal da sala. Confira sua internet e recarregue a página. Se o link for antigo, peça um novo.', 'Could not open the room channel. Check your internet and reload.'),
             )
           }
         }
@@ -1502,7 +1519,7 @@ current.controllerId !== myId.current
             )
             if (cancelled) return
             if (beatError) {
-              setNotice('Conexão com a sala instável. Tentando manter você dentro.')
+              setNotice(L('Conexão com a sala instável. Tentando manter você dentro.', 'Room connection unstable. Keeping you in.'))
               return
             }
             /* 'ok' = registro vivo. Versões antigas do SQL retornam
@@ -1551,11 +1568,11 @@ current.controllerId !== myId.current
             } else if (status === 'not_found') {
               setPhase('not-found')
             } else if (status === 'rate_limited') {
-              setNotice('Muitas tentativas seguidas. Aguarde um pouco e recarregue a página.')
+              setNotice(L('Muitas tentativas seguidas. Aguarde um pouco e recarregue a página.', 'Too many attempts. Wait a bit and reload.'))
             }
           } catch {
             if (!cancelled) {
-              setNotice('Conexão com a sala instável. Tentando manter você dentro.')
+              setNotice(L('Conexão com a sala instável. Tentando manter você dentro.', 'Room connection unstable. Keeping you in.'))
             }
           } finally {
             heartbeatBusy = false
@@ -1601,6 +1618,8 @@ current.controllerId !== myId.current
     localHasAudio,
     quality,
     setQuality,
+    gameMode,
+    setGameMode,
     notice,
     setNotice,
     events,
