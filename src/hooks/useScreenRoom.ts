@@ -97,8 +97,27 @@ export function useScreenRoom(
   const [localHasAudio, setLocalHasAudio] = useState(false)
   const [quality, setQualityState] = useState<QualityId>('1080p')
   const [notice, setNotice] = useState<string | null>(null)
+  const [events, setEvents] = useState<string[]>([])
   const [startingShare, setStartingShare] = useState(false)
   const [streaming, setStreaming] = useState<StreamingState | null>(null)
+  const [queue, setQueue] = useState<
+    { id: string; videoId: string; nick: string }[]
+  >([])
+  const [skipVotes, setSkipVotes] = useState<string[]>([])
+  const [kick, setKick] = useState<{
+    targetId: string
+    targetNick: string
+    yes: string[]
+    no: string[]
+    rev: number
+  } | null>(null)
+  const kickRef = useRef<typeof kick>(null)
+  const [kicked, setKicked] = useState(false)
+  const queueRef = useRef<{
+    items: { id: string; videoId: string; nick: string }[]
+    skipVotes: string[]
+    rev: number
+  }>({ items: [], skipVotes: [], rev: 0 })
   const [myPeerId, setMyPeerId] = useState('')
   const streamingRef = useRef<StreamingState | null>(null)
   const [stats, setStats] = useState<StreamStats>(EMPTY_STATS)
@@ -134,6 +153,9 @@ export function useScreenRoom(
   const upsertPeer = useCallback(
     (info: Partial<PeerInfo> & { id: string }) => {
       const current = peersRef.current.get(info.id)
+      if (!current && info.nick) {
+        setEvents((e) => [`${info.nick} entrou`, ...e].slice(0, 6))
+      }
       peersRef.current.set(info.id, {
         nick: 'Alguém',
         live: false,
@@ -240,6 +262,125 @@ current.controllerId !== myId.current
     [sendStreaming],
   )
 
+  const sendQueue = useCallback(
+    (
+      items: { id: string; videoId: string; nick: string }[],
+      votes: string[],
+    ) => {
+      const rev = Date.now()
+      queueRef.current = { items, skipVotes: votes, rev }
+      setQueue(items)
+      setSkipVotes(votes)
+      sendSignal({
+        type: 'queue',
+        from: myId.current,
+        items,
+        skipVotes: votes,
+        rev,
+      })
+    },
+    [sendSignal],
+  )
+
+  /* fila aberta: qualquer pessoa adiciona; voto da maioria pula */
+  const addToQueue = useCallback(
+    (videoId: string) => {
+      const items = [
+        ...queueRef.current.items,
+        { id: crypto.randomUUID(), videoId, nick },
+      ].slice(0, 20)
+      sendQueue(items, queueRef.current.skipVotes)
+    },
+    [nick, sendQueue],
+  )
+
+  const removeFromQueue = useCallback(
+    (id: string) => {
+      sendQueue(
+        queueRef.current.items.filter((i) => i.id !== id),
+        queueRef.current.skipVotes,
+      )
+    },
+    [sendQueue],
+  )
+
+  const voteSkip = useCallback(() => {
+    const votes = queueRef.current.skipVotes.includes(myId.current)
+      ? queueRef.current.skipVotes.filter((v) => v !== myId.current)
+      : [...queueRef.current.skipVotes, myId.current]
+    sendQueue(queueRef.current.items, votes)
+  }, [sendQueue])
+
+  const advanceQueue = useCallback(() => {
+    const [next, ...rest] = queueRef.current.items
+    sendQueue(rest, [])
+    setStreamingVideo(next ? next.videoId : null)
+  }, [sendQueue, setStreamingVideo])
+
+  const sendKick = useCallback(
+    (state: NonNullable<typeof kick>) => {
+      kickRef.current = state
+      setKick(state)
+      sendSignal({ type: 'kick', from: myId.current, ...state })
+    },
+    [sendSignal],
+  )
+
+  const startKick = useCallback(
+    (targetId: string, targetNick: string) => {
+      if (kickRef.current) return
+      sendKick({
+        targetId,
+        targetNick,
+        yes: [myId.current],
+        no: [],
+        rev: Date.now(),
+      })
+    },
+    [sendKick],
+  )
+
+  const voteKick = useCallback(
+    (yesVote: boolean) => {
+      const current = kickRef.current
+      if (!current || current.targetId === myId.current) return
+      const yes = current.yes.filter((v) => v !== myId.current)
+      const no = current.no.filter((v) => v !== myId.current)
+      if (yesVote) yes.push(myId.current)
+      else no.push(myId.current)
+      sendKick({ ...current, yes, no, rev: Date.now() })
+    },
+    [sendKick],
+  )
+
+  useEffect(() => {
+    if (!kick) return
+    const total = peersRef.current.size + 1
+    const needed = Math.floor((total - 1) / 2) + 1
+    if (kick.yes.length >= needed) {
+      if (kick.targetId === myId.current) {
+        setKicked(true)
+        setNotice('A sala votou para você sair.')
+      } else {
+        setNotice(`${kick.targetNick} foi removido da sala.`)
+      }
+      kickRef.current = null
+      setKick(null)
+      return
+    }
+    if (kick.no.length >= needed) {
+      setNotice(`A votação para remover ${kick.targetNick} não passou.`)
+      kickRef.current = null
+      setKick(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      kickRef.current = null
+      setKick(null)
+    }, 30000)
+    return () => window.clearTimeout(timer)
+  }, [kick])
+
   const sendStreamState = useCallback(() => {
     const stream = localStreamRef.current
     sendSignal({
@@ -302,7 +443,18 @@ current.controllerId !== myId.current
           if (sender.track.kind === 'video') {
             params.encodings[0].maxBitrate = perViewer
             params.encodings[0].maxFramerate = 60
-            params.degradationPreference = 'maintain-resolution'
+            /* qualidade automática: rede ruim reduz taxa e resolução
+               em degraus; rede limpa devolve aos poucos */
+            params.encodings[0].scaleResolutionDownBy =
+              bitrateFactorRef.current < 0.5
+                ? 2
+                : bitrateFactorRef.current < 0.8
+                  ? 1.5
+                  : 1
+            params.degradationPreference =
+              bitrateFactorRef.current < 0.8
+                ? 'maintain-framerate'
+                : 'maintain-resolution'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }
@@ -611,6 +763,9 @@ current.controllerId !== myId.current
         if (streamingRef.current?.controllerId === myId.current) {
           sendStreaming(streamingRef.current)
         }
+        if (queueRef.current.items.length > 0) {
+          sendQueue(queueRef.current.items, queueRef.current.skipVotes)
+        }
         if (localLiveRef.current) await attachLocalTracks(signal.from)
         return
       }
@@ -647,6 +802,30 @@ current.controllerId !== myId.current
         setStreaming(state)
         return
       }
+      if (signal.type === 'kick') {
+        if (kickRef.current && signal.rev <= kickRef.current.rev) return
+        const state = {
+          targetId: signal.targetId,
+          targetNick: signal.targetNick,
+          yes: signal.yes,
+          no: signal.no,
+          rev: signal.rev,
+        }
+        kickRef.current = state
+        setKick(state)
+        return
+      }
+      if (signal.type === 'queue') {
+        if (signal.rev <= queueRef.current.rev) return
+        queueRef.current = {
+          items: signal.items,
+          skipVotes: signal.skipVotes,
+          rev: signal.rev,
+        }
+        setQueue(signal.items)
+        setSkipVotes(signal.skipVotes)
+        return
+      }
       if (signal.type === 'stream-state') {
         upsertPeer({
           id: signal.from,
@@ -668,7 +847,7 @@ current.controllerId !== myId.current
         const nickLeft = peersRef.current.get(signal.from)?.nick
         closePeer(signal.from)
         signalLimiterRef.current.forget(signal.from)
-        if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
+        if (nickLeft) { setNotice(`${nickLeft} saiu da sala.`); setEvents((e) => [`${nickLeft} saiu`, ...e].slice(0, 6)) }
         return
       }
       /* offer, answer e ice são endereçados: o broadcast chega em todos,
@@ -903,7 +1082,7 @@ current.controllerId !== myId.current
           const nickLeft = peersRef.current.get(knownId)?.nick
           screenLog('presence-expired', { peer: shortId(knownId) })
           closePeer(knownId)
-          if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
+          if (nickLeft) { setNotice(`${nickLeft} saiu da sala.`); setEvents((e) => [`${nickLeft} saiu`, ...e].slice(0, 6)) }
         }
       }
       const livePeer = [...peersRef.current.values()].find((p) => p.live)
@@ -1230,7 +1409,7 @@ current.controllerId !== myId.current
           const nickLeft = peersRef.current.get(knownId)?.nick
           screenLog('presence-expired', { peer: shortId(knownId) })
           closePeer(knownId)
-          if (nickLeft) setNotice(`${nickLeft} saiu da sala.`)
+          if (nickLeft) { setNotice(`${nickLeft} saiu da sala.`); setEvents((e) => [`${nickLeft} saiu`, ...e].slice(0, 6)) }
         }
       })
 
@@ -1307,6 +1486,9 @@ current.controllerId !== myId.current
       streamingResend = window.setInterval(() => {
         if (streamingRef.current?.controllerId === myId.current) {
           sendStreaming(streamingRef.current)
+        }
+        if (queueRef.current.items.length > 0) {
+          sendQueue(queueRef.current.items, queueRef.current.skipVotes)
         }
       }, 8000)
       heartbeat = window.setInterval(() => {
@@ -1421,6 +1603,7 @@ current.controllerId !== myId.current
     setQuality,
     notice,
     setNotice,
+    events,
     stats,
     startingShare,
     startShare,
@@ -1428,6 +1611,16 @@ current.controllerId !== myId.current
     streaming,
     setStreamingVideo,
     updateStreaming,
+    queue,
+    skipVotes,
+    addToQueue,
+    removeFromQueue,
+    voteSkip,
+    advanceQueue,
+    kick,
+    kicked,
+    startKick,
+    voteKick,
     myId: myPeerId,
   }
 }
