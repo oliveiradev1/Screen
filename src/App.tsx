@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { About } from './components/About'
 import { Legal } from './components/Legal'
+import { Bell } from 'lucide-react'
 import { Home } from './components/Home'
 import { Room } from './components/Room'
 import {
@@ -218,6 +219,16 @@ export default function App() {
           <span className="hud">
             {isConfigured ? 'Sinalização pronta' : 'Falta conectar o Supabase'}
           </span>
+          <a
+            className="news-bell"
+            href="https://github.com/oliveiradev1/Screen/releases/latest"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Novidades do Screen"
+            title="Novidades"
+          >
+            <Bell size={16} aria-hidden />
+          </a>
         </div>
       </header>
 
