@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { About } from './components/About'
 import { Legal } from './components/Legal'
-import { Bell } from 'lucide-react'
+import { Bell, Download } from 'lucide-react'
+import { initialLang, L, t, type Lang } from './lib/i18n'
 import { Home } from './components/Home'
 import { Room } from './components/Room'
 import {
@@ -82,7 +83,7 @@ function invalidLinkError(): string | null {
   const code = normalizeRoomCode(raw)
   return isValidRoomCode(code)
     ? null
-    : 'Esse link não tem o formato de uma sala do Screen. Ele pode ter sido copiado incompleto. Peça o link de novo ou cole o código abaixo.'
+    : L('Esse link não tem o formato de uma sala do Screen. Ele pode ter sido copiado incompleto. Peça o link de novo ou cole o código abaixo.', 'That link does not match a Screen room format. It may have been copied incompletely.')
 }
 
 function BrandMark() {
@@ -99,7 +100,60 @@ function BrandMark() {
   )
 }
 
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: string }>
+}
+
 export default function App() {
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
+  const [installed, setInstalled] = useState(
+    () => window.matchMedia('(display-mode: standalone)').matches,
+  )
+  const [installHint, setInstallHint] = useState(false)
+  const [lang, setLang] = useState<Lang>(initialLang)
+  useEffect(() => {
+    document.title =
+      lang === 'pt'
+        ? 'Screen — transmissão privada de tela'
+        : 'Screen — private screen sharing'
+    document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en'
+  }, [lang])
+  function toggleLang() {
+    const next = lang === 'pt' ? 'en' : 'pt'
+    setLang(next)
+    localStorage.setItem('screen:lang', next)
+    document.documentElement.lang = next === 'pt' ? 'pt-BR' : 'en'
+    window.location.reload()
+  }
+
+  useEffect(() => {
+    function onPrompt(event: Event) {
+      event.preventDefault()
+      setInstallPrompt(event as InstallPromptEvent)
+    }
+    function onInstalled() {
+      setInstalled(true)
+      setInstallPrompt(null)
+    }
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [])
+
+  async function install() {
+    if (installPrompt) {
+      await installPrompt.prompt()
+      await installPrompt.userChoice
+      setInstallPrompt(null)
+    } else {
+      setInstallHint(true)
+    }
+  }
+
   const [session, setSession] = useState<Session | null>(restoredSession)
   const [initialCode, setInitialCode] = useState(codeFromPath)
   const [initialError, setInitialError] = useState(invalidLinkError)
@@ -210,22 +264,32 @@ export default function App() {
   return (
     <>
       <header className="topbar">
-        <button type="button" className="brand" onClick={leave} aria-label="Screen, voltar ao início">
+        <button type="button" className="brand" onClick={leave} aria-label={L('Screen, voltar ao início', 'Screen, back to home')}>
           <BrandMark />
           SCREEN
         </button>
         <div className="topbar-status">
-          <span className={`dot${isConfigured ? ' on' : ''}`} />
-          <span className="hud">
-            {isConfigured ? 'Sinalização pronta' : 'Falta conectar o Supabase'}
-          </span>
+          {!installed && (
+            <button type="button" className="install-btn" onClick={() => void install()}>
+              <Download size={15} aria-hidden />
+              {t(lang, 'install')}
+            </button>
+          )}
+          {installHint && !installed && (
+            <span className="hud install-hint">
+              {t(lang, 'installHint')}
+            </span>
+          )}
+          <button type="button" className="lang-btn" onClick={toggleLang} aria-label="Language">
+            {lang === 'pt' ? 'EN' : 'PT'}
+          </button>
           <a
             className="news-bell"
             href="https://github.com/oliveiradev1/Screen/releases/latest"
             target="_blank"
             rel="noreferrer"
-            aria-label="Novidades do Screen"
-            title="Novidades"
+            aria-label={L('Novidades do Screen', 'Screen news')}
+            title={t(lang, 'news')}
           >
             <Bell size={16} aria-hidden />
           </a>
@@ -247,6 +311,7 @@ export default function App() {
         <About onBack={leave} />
       ) : (
         <Home
+          lang={lang}
           initialCode={initialCode}
           initialError={initialError}
           discordProfile={discordProfile}
