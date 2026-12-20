@@ -8,12 +8,13 @@ interface Props {
   live: boolean
   isSelf?: boolean
   onClose: () => void
+  onKick?: () => void
 }
 
 /* Cartão de perfil de quem está na sala. Os dados vêm só da presença
    efêmera e já chegam validados: imagem só do CDN do Discord e texto
    escapado pelo React. Quem entrou só com nick vê o cartão simples. */
-export function ProfileCard({ nick, profile, live, isSelf, onClose }: Props) {
+export function ProfileCard({ nick, profile, live, isSelf, onClose, onKick }: Props) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose()
@@ -93,6 +94,11 @@ export function ProfileCard({ nick, profile, live, isSelf, onClose }: Props) {
             <p className="profile-note">
               Entrou só com nick, sem conectar o Discord.
             </p>
+          )}
+          {onKick && (
+            <button type="button" className="btn ghost wide kick-start" onClick={onKick}>
+              Votar para expulsar
+            </button>
           )}
         </div>
       </div>
