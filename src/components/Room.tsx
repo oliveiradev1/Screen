@@ -10,7 +10,10 @@ import {
   Volume2,
   VolumeX,
   X,
+  ChevronLeft,
+  QrCode,
 } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
 import { useScreenRoom, type PeerInfo } from '../hooks/useScreenRoom'
 import type { DiscordProfile } from '../lib/discord'
 import { QUALITIES, formatBitrate } from '../lib/screen'
@@ -45,9 +48,12 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const [volume, setVolume] = useState(1)
+  const [toggleSignal, setToggleSignal] = useState(0)
+  const [queueLink, setQueueLink] = useState('')
   const [muted, setMuted] = useState(false)
   const [copied, setCopied] = useState<'link' | 'code' | null>(null)
   const [spotlightId, setSpotlightId] = useState<string | null>(null)
+  const [mainSource, setMainSource] = useState<string | null>(null)
   const [railWidth, setRailWidth] = useState(() => {
     let saved = 0
     try {
@@ -61,12 +67,24 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
   const [playbackBlocked, setPlaybackBlocked] = useState(false)
   const [transmissionTab, setTransmissionTab] = useState<'tela' | 'streaming'>('tela')
   const [youtubeLink, setYoutubeLink] = useState('')
+  const [showQr, setShowQr] = useState(false)
+
+  useEffect(() => {
+    if (!room.kicked) return
+    const timer = window.setTimeout(onLeave, 2500)
+    return () => window.clearTimeout(timer)
+  }, [room.kicked, onLeave])
 
   function startRailDrag(event: React.PointerEvent) {
     if (railCollapsed) return
     event.preventDefault()
     const move = (e: PointerEvent) => {
-      const width = Math.min(520, Math.max(220, window.innerWidth - e.clientX))
+      const raw = window.innerWidth - e.clientX
+      if (raw < 120) {
+        setRailCollapsed(true)
+        return
+      }
+      const width = Math.min(520, Math.max(220, raw))
       setRailWidth(width)
       try {
         localStorage.setItem('screen:rail-width', String(width))
@@ -118,6 +136,42 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
 
   const streaming = room.streaming
   const iControlStreaming = streaming?.controllerId === room.myId
+
+  const totalPeople = room.peers.length + 1
+  const skipNeeded = Math.floor(totalPeople / 2) + 1
+  useEffect(() => {
+    if (
+      streaming &&
+      room.skipVotes.length >= skipNeeded &&
+      iControlStreaming
+    ) {
+      room.advanceQueue()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.skipVotes, skipNeeded, streaming?.videoId])
+
+  function addToQueue() {
+    const videoId = parseYouTubeId(queueLink)
+    if (!videoId) {
+      room.setNotice('Esse link não parece um vídeo do YouTube.')
+      return
+    }
+    setQueueLink('')
+    room.addToQueue(videoId)
+  }
+
+  async function pictureInPicture() {
+    try {
+      const video = remoteVideoRef.current
+      if (video && document.pictureInPictureEnabled) {
+        await video.requestPictureInPicture()
+      } else {
+        room.setNotice('Picture-in-picture vale para a tela transmitida; o YouTube fica na aba.')
+      }
+    } catch {
+      room.setNotice('Não consegui abrir o picture-in-picture agora.')
+    }
+  }
 
   function addStreaming() {
     const videoId = parseYouTubeId(youtubeLink)
@@ -208,8 +262,16 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
     selectedProfile && selectedProfile !== 'self'
       ? (room.peers.find((p) => p.id === selectedProfile) ?? null)
       : null
-  const showingRemote = Boolean(spotlight && spotlightStream)
-  const otherLive = liveRemotes.filter((p) => p.id !== spotlight?.id)
+  /* Palco com fonte principal e miniaturas: tela de alguém e vídeo
+     do YouTube coexistem, clicar na miniatura troca quem fica grande. */
+  const mainIsStreaming =
+    Boolean(streaming) &&
+    (mainSource === 'streaming' ||
+      (mainSource === null && !(spotlight && spotlightStream)))
+  const showingRemote = Boolean(spotlight && spotlightStream) && !mainIsStreaming
+  const otherLive = liveRemotes.filter(
+    (p) => mainIsStreaming || p.id !== spotlight?.id,
+  )
   const resolution =
     room.stats.width && room.stats.height
       ? `${room.stats.width}×${room.stats.height}`
@@ -235,24 +297,24 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           { '--rail-w': railCollapsed ? '0px' : `${railWidth}px` } as React.CSSProperties
         }
       >
-        <div className="stage" ref={stageRef}>
+        <div className="stage" ref={stageRef} tabIndex={-1}>
           <span className="corner tl" />
           <span className="corner tr" />
           <span className="corner bl" />
           <span className="corner br" />
 
-          {streaming && !showingRemote ? (
-            <StreamingPlayer
-              key={streaming.videoId}
-              streaming={streaming}
-              canReport={iControlStreaming}
-              follow={!iControlStreaming}
-              onReport={room.updateStreaming}
-            />
-          ) : showingRemote ? (
+          {showingRemote ? (
             <>
               <video
-                ref={remoteVideoRef}
+                ref={(el) => {
+                  remoteVideoRef.current = el
+                  /* srcObject é estado do nó: elemento remontado nasce
+                     sem ele, então atribui a cada montagem */
+                  if (el && spotlightStream && el.srcObject !== spotlightStream) {
+                    el.srcObject = spotlightStream
+                    el.play().catch(() => setPlaybackBlocked(true))
+                  }
+                }}
                 className="main-video"
                 autoPlay
                 playsInline
@@ -269,7 +331,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 </button>
               )}
             </>
-          ) : (
+          ) : !streaming ? (
             <div className="stage-empty">
               <span className="hud">
                 {room.peers.length > 0
@@ -320,6 +382,35 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 )}
               </div>
             </div>
+          ) : null}
+
+          {streaming && (
+            <div
+              className={
+                mainIsStreaming ? 'streaming-main' : 'streaming-mini'
+              }
+            >
+              <StreamingPlayer
+                key={streaming.videoId}
+                streaming={streaming}
+                canReport={iControlStreaming}
+                follow={!iControlStreaming}
+                onReport={room.updateStreaming}
+                volume={1}
+                toggleSignal={toggleSignal}
+                onEnded={room.advanceQueue}
+              />
+              {!mainIsStreaming && (
+                <button
+                  type="button"
+                  className="streaming-mini-swap"
+                  onClick={() => setMainSource('streaming')}
+                  aria-label="Ver o vídeo do YouTube em destaque"
+                >
+                  <span className="hud">YouTube · toque para ampliar</span>
+                </button>
+              )}
+            </div>
           )}
 
           {otherLive.length > 0 && (
@@ -329,7 +420,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   key={p.id}
                   type="button"
                   className="thumb"
-                  onClick={() => setSpotlightId(p.id)}
+                  onClick={() => { setSpotlightId(p.id); setMainSource(p.id) }}
                   aria-label={`Ver a tela de ${p.nick} em destaque`}
                 >
                   <video
@@ -446,6 +537,14 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
               <button
                 type="button"
                 className="btn ghost"
+                onClick={() => setShowQr(true)}
+              >
+                <QrCode size={16} aria-hidden />
+                QR code
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
                 onClick={() => void copy('code')}
               >
                 {copied === 'code' ? (
@@ -522,6 +621,13 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 </li>
               )}
             </ul>
+            {room.events.length > 0 && (
+              <ul className="events-list">
+                {room.events.map((event, index) => (
+                  <li key={index} className="hud">{event}</li>
+                ))}
+              </ul>
+            )}
             <p className="hint people-hint">
               Toque num nome para ver o perfil do Discord, quando a pessoa
               conectou.
@@ -550,48 +656,119 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
               </button>
             </div>
             {transmissionTab === 'streaming' ? (
-              streaming ? (
-                <>
-                  <p className="hint">
-                    {iControlStreaming
-                      ? 'Você colocou o vídeo e só você controla a reprodução.'
-                      : 'Vídeo colocado por outra pessoa da sala, sincronizado para todo mundo.'}
-                  </p>
-                  {iControlStreaming && (
+              <>
+                {streaming ? (
+                  <>
+                    <p className="hint">
+                      {iControlStreaming
+                        ? 'Você colocou o vídeo e só você controla a reprodução.'
+                        : 'Vídeo colocado por outra pessoa da sala, sincronizado para todo mundo.'}
+                    </p>
+                <p className="hint">
+                  Fila aberta: qualquer pessoa da sala pode adicionar o
+                  próximo vídeo.
+                </p>
+                <input
+                  className="streaming-input"
+                  type="url"
+                  inputMode="url"
+                  placeholder="Link para a fila"
+                  value={queueLink}
+                  onChange={(e) => setQueueLink(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') addToQueue()
+                  }}
+                  aria-label="Link para a fila"
+                />
+                <button
+                  type="button"
+                  className="btn ghost wide"
+                  onClick={addToQueue}
+                  disabled={!queueLink.trim()}
+                >
+                  Adicionar à fila
+                </button>
                     <button
                       type="button"
-                      className="btn danger wide"
-                      onClick={() => room.setStreamingVideo(null)}
+                      className="btn ghost wide"
+                      onClick={room.voteSkip}
                     >
-                      <Square size={16} aria-hidden />
-                      Tirar o vídeo
+                      {room.skipVotes.includes(room.myId)
+                        ? 'Retirar meu voto'
+                        : 'Votar para pular'} ({room.skipVotes.length}/{skipNeeded})
                     </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <input
-                    className="streaming-input"
-                    type="url"
-                    inputMode="url"
-                    placeholder="Link do vídeo ou live do YouTube"
-                    value={youtubeLink}
-                    onChange={(e) => setYoutubeLink(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') addStreaming()
-                    }}
-                    aria-label="Link do YouTube"
-                  />
-                  <button
-                    type="button"
-                    className="btn wide"
-                    onClick={addStreaming}
-                    disabled={!youtubeLink.trim()}
-                  >
-                    Colocar para a sala
-                  </button>
-                </>
-              )
+                    {iControlStreaming && (
+                      <button
+                        type="button"
+                        className="btn ghost wide"
+                        onClick={() => setToggleSignal((n) => n + 1)}
+                      >
+                        Pausar ou retomar o vídeo
+                      </button>
+                    )}
+                    {iControlStreaming && (
+                      <button
+                        type="button"
+                        className="btn danger wide"
+                        onClick={() => room.setStreamingVideo(null)}
+                      >
+                        <Square size={16} aria-hidden />
+                        Tirar o vídeo
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <input
+                      className="streaming-input"
+                      type="url"
+                      inputMode="url"
+                      placeholder="Link do vídeo ou live do YouTube"
+                      value={youtubeLink}
+                      onChange={(e) => setYoutubeLink(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') addStreaming()
+                      }}
+                      aria-label="Link do YouTube"
+                    />
+                    <button
+                      type="button"
+                      className="btn wide"
+                      onClick={addStreaming}
+                      disabled={!youtubeLink.trim()}
+                    >
+                      Colocar para a sala
+                    </button>
+                  </>
+                )}
+                {room.queue.length > 0 && (
+                  <ol className="queue-list">
+                    {room.queue.map((item, index) => (
+                      <li key={item.id}>
+                        <span>
+                          {index + 1}. youtube.com/watch?v={item.videoId}
+                          <small> por {item.nick}</small>
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label="Tirar da fila"
+                          onClick={() => room.removeFromQueue(item.id)}
+                        >
+                          <X size={14} aria-hidden />
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <button
+                  type="button"
+                  className="btn ghost wide"
+                  onClick={() => void pictureInPicture()}
+                >
+                  Picture-in-picture da tela
+                </button>
+              </>
             ) : (
               <>
             <div className="quality-grid" role="group" aria-label="Qualidade máxima">
@@ -665,6 +842,61 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           </div>
         </aside>
       </div>
+      {railCollapsed && (
+        <button
+          type="button"
+          className="theater-restore"
+          aria-label="Mostrar painel lateral"
+          title="Mostrar painel"
+          onClick={() => setRailCollapsed(false)}
+        >
+          <ChevronLeft size={22} aria-hidden />
+        </button>
+      )}
+      {room.kick && (
+        <div className="kick-popup" role="alertdialog" aria-label="Votação para remover pessoa">
+          <p>
+            Expulsar <strong>{room.kick.targetNick}</strong>?
+          </p>
+          {room.kick.targetId !== room.myId ? (
+            <div className="kick-actions">
+              <button type="button" className="kick-yes" onClick={() => room.voteKick(true)} aria-label="Sim">
+                <Check size={18} aria-hidden /> {room.kick.yes.length}
+              </button>
+              <button type="button" className="kick-no" onClick={() => room.voteKick(false)} aria-label="Não">
+                <X size={18} aria-hidden /> {room.kick.no.length}
+              </button>
+            </div>
+          ) : (
+            <p className="hint">
+              Sim {room.kick.yes.length} · Não {room.kick.no.length}
+            </p>
+          )}
+        </div>
+      )}
+      {showQr && (
+        <div className="profile-overlay" role="presentation" onClick={() => setShowQr(false)}>
+          <div
+            className="qr-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="QR code da sala"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="qr-box">
+              <QRCodeSVG
+                value={`${window.location.origin}/s/${code}`}
+                size={220}
+                marginSize={4}
+              />
+            </div>
+            <p className="hud">Aponte a câmera para entrar na sala</p>
+            <button type="button" className="btn ghost wide" onClick={() => setShowQr(false)}>
+              Fechar
+            </button>
+          </div>
+        </div>
+      )}
       {selectedProfile === 'self' ? (
         <ProfileCard
           nick={nick}
@@ -679,6 +911,14 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           profile={selectedPeer.profile}
           live={selectedPeer.live}
           onClose={() => setSelectedProfile(null)}
+          onKick={
+            room.peers.length >= 2 && !room.kick
+              ? () => {
+                  room.startKick(selectedPeer.id, selectedPeer.nick)
+                  setSelectedProfile(null)
+                }
+              : undefined
+          }
         />
       ) : null}
     </main>
