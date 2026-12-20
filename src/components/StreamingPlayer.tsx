@@ -15,6 +15,9 @@ interface Props {
   canReport: boolean
   follow: boolean
   onReport: (playing: boolean, position: number) => void
+  volume: number
+  toggleSignal: number
+  onEnded: () => void
 }
 
 export function StreamingPlayer({
@@ -22,6 +25,9 @@ export function StreamingPlayer({
   canReport,
   follow,
   onReport,
+  volume,
+  toggleSignal,
+  onEnded,
 }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const stateRef = useRef(streaming)
@@ -157,7 +163,7 @@ export function StreamingPlayer({
       /* correção de atraso é só local e nunca reportada; taxa
          fracionária no YouTube é ignorada, então só seek quando
          o atraso é grande de verdade */
-      if (Math.abs(drift) > 2 && local.playerState === PLAYING) {
+      if (Math.abs(drift) > 2) {
         remoteApplyRef.current = now
         command('seekTo', [expected, true])
       }
@@ -167,6 +173,43 @@ export function StreamingPlayer({
       window.removeEventListener('message', onMessage)
       window.clearInterval(timer)
     }
+  }, [])
+
+  useEffect(() => {
+    frameRef.current?.contentWindow?.postMessage(
+      JSON.stringify({
+        event: 'command',
+        func: 'setVolume',
+        args: [Math.round(volume * 100)],
+      }),
+      YOUTUBE_ORIGIN,
+    )
+  }, [volume])
+
+  const firstToggle = useRef(true)
+  useEffect(() => {
+    if (firstToggle.current) {
+      firstToggle.current = false
+      return
+    }
+    const func =
+      localRef.current.playerState === PLAYING ? 'pauseVideo' : 'playVideo'
+    frameRef.current?.contentWindow?.postMessage(
+      JSON.stringify({ event: 'command', func, args: [] }),
+      YOUTUBE_ORIGIN,
+    )
+  }, [toggleSignal])
+
+  const endedRef = useRef(false)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (localRef.current.playerState === 0 && !endedRef.current) {
+        endedRef.current = true
+        if (canReportRef.current) onEnded()
+      }
+    }, 1000)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   return (
