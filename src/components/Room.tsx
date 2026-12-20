@@ -14,6 +14,7 @@ import {
   QrCode,
 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
+import { L } from '../lib/i18n'
 import { useScreenRoom, type PeerInfo } from '../hooks/useScreenRoom'
 import type { DiscordProfile } from '../lib/discord'
 import { QUALITIES, formatBitrate } from '../lib/screen'
@@ -34,11 +35,11 @@ interface Props {
 type SelectedProfile = 'self' | string
 
 const CONNECTION_LABEL: Record<string, string> = {
-  idle: 'Aguardando',
-  connecting: 'Conectando',
-  connected: 'Conectado',
-  disconnected: 'Reconectando',
-  failed: 'Falhou',
+  idle: L('Aguardando', 'Waiting'),
+  connecting: L('Conectando', 'Connecting'),
+  connected: L('Conectado', 'Connected'),
+  disconnected: L('Reconectando', 'Reconnecting'),
+  failed: L('Falhou', 'Failed'),
 }
 
 export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
@@ -153,7 +154,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
   function addToQueue() {
     const videoId = parseYouTubeId(queueLink)
     if (!videoId) {
-      room.setNotice('Esse link não parece um vídeo do YouTube.')
+      room.setNotice(L('Esse link não parece um vídeo do YouTube.', 'That link does not look like a YouTube video.'))
       return
     }
     setQueueLink('')
@@ -166,17 +167,17 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
       if (video && document.pictureInPictureEnabled) {
         await video.requestPictureInPicture()
       } else {
-        room.setNotice('Picture-in-picture vale para a tela transmitida; o YouTube fica na aba.')
+        room.setNotice(L('Picture-in-picture vale para a tela transmitida; o YouTube fica na aba.', 'Picture-in-picture is for the shared screen; YouTube stays in the tab.'))
       }
     } catch {
-      room.setNotice('Não consegui abrir o picture-in-picture agora.')
+      room.setNotice(L('Não consegui abrir o picture-in-picture agora.', 'Could not open picture-in-picture right now.'))
     }
   }
 
   function addStreaming() {
     const videoId = parseYouTubeId(youtubeLink)
     if (!videoId) {
-      room.setNotice('Esse link não parece um vídeo do YouTube. Cole o link do vídeo ou da live.')
+      room.setNotice(L('Esse link não parece um vídeo do YouTube. Cole o link do vídeo ou da live.', 'That link does not look like a YouTube video. Paste the video or live link.'))
       return
     }
     setYoutubeLink('')
@@ -191,7 +192,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
       setCopied(kind)
       window.setTimeout(() => setCopied(null), 2000)
     } catch {
-      room.setNotice('Não consegui copiar automaticamente. Copie o código da sala manualmente.')
+      room.setNotice(L('Não consegui copiar automaticamente. Copie o código da sala manualmente.', 'Could not copy automatically. Copy the room code manually.'))
     }
   }
 
@@ -223,26 +224,26 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
     const content =
       room.phase === 'joining'
         ? {
-            label: 'Entrando',
-            title: 'Abrindo a sala.',
-            text: 'Conectando na sinalização. Isso leva um instante.',
+            label: L('Entrando', 'Joining'),
+            title: L('Abrindo a sala.', 'Opening the room.'),
+            text: L('Conectando na sinalização. Isso leva um instante.', 'Connecting to signaling. This takes a moment.'),
           }
         : room.phase === 'full'
           ? {
-              label: 'Sala cheia',
-              title: 'Já tem quatro pessoas aqui.',
-              text: 'O Screen aceita até quatro pessoas por sala. Peça um link novo ou espere alguém sair.',
+              label: L('Sala cheia', 'Room full'),
+              title: L('Já tem quatro pessoas aqui.', 'There are already four people here.'),
+              text: L('O Screen aceita até quatro pessoas por sala. Peça um link novo ou espere alguém sair.', 'Screen allows up to four people per room. Ask for a new link or wait for someone to leave.'),
             }
           : room.phase === 'not-found'
             ? {
-                label: 'Sala não encontrada',
-                title: 'Esse código não abre nada.',
-                text: 'A sala pode ter sido encerrada quando todo mundo saiu, ou o código foi copiado incompleto.',
+                label: L('Sala não encontrada', 'Room not found'),
+                title: L('Esse código não abre nada.', 'That code opens nothing.'),
+                text: L('A sala pode ter sido encerrada quando todo mundo saiu, ou o código foi copiado incompleto.', 'The room may have ended when everyone left, or the code was copied incompletely.'),
               }
             : {
-                label: 'Algo travou',
-                title: 'Não deu para entrar.',
-                text: room.error ?? 'Tente de novo em instantes.',
+                label: L('Algo travou', 'Something got stuck'),
+                title: L('Não deu para entrar.', 'Could not join.'),
+                text: room.error ?? L('Tente de novo em instantes.', 'Try again in a moment.'),
               }
     return (
       <main className="room-message">
@@ -251,7 +252,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
         <p>{content.text}</p>
         {room.phase !== 'joining' && (
           <button type="button" className="btn" onClick={onLeave}>
-            Voltar para o início
+            {L('Voltar para o início', 'Back to home')}
           </button>
         )}
       </main>
@@ -284,7 +285,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           <p>{room.notice}</p>
           <button
             type="button"
-            aria-label="Fechar aviso"
+            aria-label={L('Fechar aviso', 'Close notice')}
             onClick={() => room.setNotice(null)}
           >
             <X size={16} aria-hidden />
@@ -327,7 +328,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   onClick={playWithSound}
                 >
                   <Volume2 size={18} aria-hidden />
-                  Toque para assistir com som
+                  {L('Toque para assistir com som', 'Tap to watch with sound')}
                 </button>
               )}
             </>
@@ -336,23 +337,23 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
               <span className="hud">
                 {room.peers.length > 0
                   ? `${room.peers.length + 1} pessoas na sala`
-                  : 'Esperando o pessoal'}
+                  : L('Esperando o pessoal', 'Waiting for people')}
               </span>
               <h2>
                 {room.localLive
-                  ? 'Você está transmitindo.'
+                  ? L('Você está transmitindo.', 'You are streaming.')
                   : room.peers.length > 0
-                    ? 'Ninguém transmitindo ainda.'
-                    : 'Mande o link e comece.'}
+                    ? L('Ninguém transmitindo ainda.', 'Nobody is streaming yet.')
+                    : L('Mande o link e comece.', 'Send the link and start.')}
               </h2>
               <p>
                 {room.localLive
                   ? room.peers.length > 0
-                    ? `Quem está na sala já está vendo sua tela${room.localHasAudio ? ' com áudio' : ''}.`
-                    : 'Sua tela já está pronta. Quando alguém entrar, vê a transmissão na hora.'
+                    ? L(`Quem está na sala já está vendo sua tela${room.localHasAudio ? ' com áudio' : ''}.`, `People in the room already see your screen${room.localHasAudio ? ' with audio' : ''}.`)
+                    : L('Sua tela já está pronta. Quando alguém entrar, vê a transmissão na hora.', 'Your screen is ready. When someone joins, they see the stream right away.')
                   : room.peers.length > 0
-                    ? 'Alguém aperta o botão e escolhe a aba, a janela ou a tela inteira.'
-                    : 'A sala fica aberta enquanto você estiver aqui. O link está logo ali.'}
+                    ? L('Alguém aperta o botão e escolhe a aba, a janela ou a tela inteira.', 'Someone presses the button and picks a tab, window or the whole screen.')
+                    : L('A sala fica aberta enquanto você estiver aqui. O link está logo ali.', 'The room stays open while you are here. The link is right there.')}
               </p>
               <div className="stage-actions">
                 {!room.localLive && (
@@ -363,7 +364,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     disabled={room.startingShare}
                   >
                     <MonitorUp size={18} aria-hidden />
-                    {room.startingShare ? 'Abrindo o seletor…' : 'Transmitir minha tela'}
+                    {room.startingShare ? L('Abrindo o seletor…', 'Opening the picker…') : L('Transmitir minha tela', 'Share my screen')}
                   </button>
                 )}
                 {room.peers.length === 0 && (
@@ -377,7 +378,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     ) : (
                       <Link2 size={17} aria-hidden />
                     )}
-                    {copied === 'link' ? 'Link copiado' : 'Copiar link da sala'}
+                    {copied === 'link' ? L('Link copiado', 'Link copied') : L('Copiar link da sala', 'Copy room link')}
                   </button>
                 )}
               </div>
@@ -405,9 +406,9 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   type="button"
                   className="streaming-mini-swap"
                   onClick={() => setMainSource('streaming')}
-                  aria-label="Ver o vídeo do YouTube em destaque"
+                  aria-label={L('Ver o vídeo do YouTube em destaque', 'Show the YouTube video in spotlight')}
                 >
-                  <span className="hud">YouTube · toque para ampliar</span>
+                  <span className="hud">{L('YouTube · toque para ampliar', 'YouTube · tap to enlarge')}</span>
                 </button>
               )}
             </div>
@@ -442,7 +443,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           {room.localLive && room.localStream && (
             <div className="local-preview">
               <video ref={localVideoRef} autoPlay muted playsInline />
-              <span className="hud">Você · ao vivo</span>
+              <span className="hud">{L('Você · ao vivo', 'You · live')}</span>
             </div>
           )}
 
@@ -450,8 +451,8 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
             {showingRemote ? (
               <span className="live-badge">
                 <span className="dot live" />
-                {spotlight?.nick ?? 'Transmissão'} ao vivo
-                {spotlight?.hasAudio ? '' : ' · sem áudio'}
+                {spotlight?.nick ?? L('Transmissão', 'Stream')} ao vivo
+                {spotlight?.hasAudio ? '' : L(' · sem áudio', ' · no audio')}
               </span>
             ) : (
               <span className="hud">
@@ -466,7 +467,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   <button
                     type="button"
                     className="icon-btn"
-                    aria-label={muted ? 'Ativar som' : 'Silenciar'}
+                    aria-label={muted ? L('Ativar som', 'Unmute') : L('Silenciar', 'Mute')}
                     onClick={() => setMuted((m) => !m)}
                   >
                     {muted || volume === 0 ? (
@@ -481,7 +482,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     max={1}
                     step={0.05}
                     value={muted ? 0 : volume}
-                    aria-label="Volume da transmissão"
+                    aria-label={L('Volume da transmissão', 'Stream volume')}
                     onChange={(e) => {
                       setVolume(Number(e.target.value))
                       setMuted(false)
@@ -494,10 +495,10 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
               type="button"
               className="icon-btn"
               onClick={fullscreen}
-              aria-label="Tela cheia"
+              aria-label={L('Tela cheia', 'Fullscreen')}
             >
               <Maximize aria-hidden />
-              Tela cheia
+              {L('Tela cheia', 'Fullscreen')}
             </button>
           </div>
         </div>
@@ -506,11 +507,11 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           className={`rail-handle${railCollapsed ? ' collapsed' : ''}`}
           role="separator"
           aria-orientation="vertical"
-          aria-label="Ajustar largura do painel lateral"
+          aria-label={L('Ajustar largura do painel lateral', 'Adjust side panel width')}
           title={
             railCollapsed
-              ? 'Clique para mostrar o painel'
-              : 'Arraste para ajustar · clique duplo para recolher'
+              ? L('Clique para mostrar o painel', 'Click to show the panel')
+              : L('Arraste para ajustar · clique duplo para recolher', 'Drag to adjust · double-click to collapse')
           }
           onPointerDown={startRailDrag}
           onClick={() => {
@@ -522,7 +523,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           <section>
             <div className="section-label">
               <span className="num">01/</span>
-              <span className="hud">Sala</span>
+              <span className="hud">{L('Sala', 'Room')}</span>
             </div>
             <p className="room-code">{code}</p>
             <div className="row">
@@ -532,7 +533,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 ) : (
                   <Link2 size={16} aria-hidden />
                 )}
-                {copied === 'link' ? 'Copiado' : 'Copiar link'}
+                {copied === 'link' ? L('Copiado', 'Copied') : L('Copiar link', 'Copy link')}
               </button>
               <button
                 type="button"
@@ -552,7 +553,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 ) : (
                   <Copy size={16} aria-hidden />
                 )}
-                Código
+                {L('Código', 'Code')}
               </button>
             </div>
           </section>
@@ -560,7 +561,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           <section>
             <div className="section-label">
               <span className="num">02/</span>
-              <span className="hud">Pessoas</span>
+              <span className="hud">{L('Pessoas', 'People')}</span>
             </div>
             <ul className="people">
               <li>
@@ -582,8 +583,8 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   ) : (
                     <span className={`dot${room.localLive ? ' live' : ' on'}`} />
                   )}
-                  <span className="who">{nick} (você)</span>
-                  <span className="hud">{room.localLive ? 'Ao vivo' : 'Na sala'}</span>
+                  <span className="who">{nick} ({L('você', 'you')})</span>
+                  <span className="hud">{room.localLive ? L('Ao vivo', 'Live') : L('Na sala', 'In the room')}</span>
                 </button>
               </li>
               {room.peers.map((p: PeerInfo) => (
@@ -607,7 +608,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                       <span className={`dot${p.live ? ' live' : ' on'}`} />
                     )}
                     <span className="who">{p.nick}</span>
-                    <span className="hud">{p.live ? 'Ao vivo' : 'Na sala'}</span>
+                    <span className="hud">{p.live ? L('Ao vivo', 'Live') : L('Na sala', 'In the room')}</span>
                   </button>
                 </li>
               ))}
@@ -615,7 +616,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 <li>
                   <span className="person waiting-row">
                     <span className="dot" />
-                    <span className="who waiting">Esperando entrar</span>
+                    <span className="who waiting">{L('Esperando entrar', 'Waiting to join')}</span>
                     <span className="hud">—</span>
                   </span>
                 </li>
@@ -637,9 +638,9 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           <section>
             <div className="section-label">
               <span className="num">03/</span>
-              <span className="hud">Transmissão</span>
+              <span className="hud">{L('Transmissão', 'Stream')}</span>
             </div>
-            <div className="quality-grid transmission-tabs" role="group" aria-label="Tipo de transmissão">
+            <div className="quality-grid transmission-tabs" role="group" aria-label={L('Tipo de transmissão', 'Stream type')}>
               <button
                 type="button"
                 aria-pressed={transmissionTab === 'tela'}
@@ -661,8 +662,8 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   <>
                     <p className="hint">
                       {iControlStreaming
-                        ? 'Você colocou o vídeo e só você controla a reprodução.'
-                        : 'Vídeo colocado por outra pessoa da sala, sincronizado para todo mundo.'}
+                        ? L('Você colocou o vídeo e só você controla a reprodução.', 'You added the video and only you control playback.')
+                        : L('Vídeo colocado por outra pessoa da sala, sincronizado para todo mundo.', 'Video added by someone else in the room, synced for everyone.')}
                     </p>
                 <p className="hint">
                   Fila aberta: qualquer pessoa da sala pode adicionar o
@@ -672,13 +673,13 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   className="streaming-input"
                   type="url"
                   inputMode="url"
-                  placeholder="Link para a fila"
+                  placeholder={L('Link para a fila', 'Queue link')}
                   value={queueLink}
                   onChange={(e) => setQueueLink(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') addToQueue()
                   }}
-                  aria-label="Link para a fila"
+                  aria-label={L('Link para a fila', 'Queue link')}
                 />
                 <button
                   type="button"
@@ -686,7 +687,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   onClick={addToQueue}
                   disabled={!queueLink.trim()}
                 >
-                  Adicionar à fila
+                  {L('Adicionar à fila', 'Add to queue')}
                 </button>
                     <button
                       type="button"
@@ -694,8 +695,8 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                       onClick={room.voteSkip}
                     >
                       {room.skipVotes.includes(room.myId)
-                        ? 'Retirar meu voto'
-                        : 'Votar para pular'} ({room.skipVotes.length}/{skipNeeded})
+                        ? L('Retirar meu voto', 'Remove my vote')
+                        : L('Votar para pular', 'Vote to skip')} ({room.skipVotes.length}/{skipNeeded})
                     </button>
                     {iControlStreaming && (
                       <button
@@ -723,13 +724,13 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                       className="streaming-input"
                       type="url"
                       inputMode="url"
-                      placeholder="Link do vídeo ou live do YouTube"
+                      placeholder={L('Link do vídeo ou live do YouTube', 'YouTube video or live link')}
                       value={youtubeLink}
                       onChange={(e) => setYoutubeLink(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') addStreaming()
                       }}
-                      aria-label="Link do YouTube"
+                      aria-label={L('Link do YouTube', 'YouTube link')}
                     />
                     <button
                       type="button"
@@ -752,7 +753,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                         <button
                           type="button"
                           className="icon-btn"
-                          aria-label="Tirar da fila"
+                          aria-label={L('Tirar da fila', 'Remove from queue')}
                           onClick={() => room.removeFromQueue(item.id)}
                         >
                           <X size={14} aria-hidden />
@@ -771,7 +772,28 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
               </>
             ) : (
               <>
-            <div className="quality-grid" role="group" aria-label="Qualidade máxima">
+            <div className="quality-grid transmission-tabs" role="group" aria-label={L('Modo de transmissão', 'Stream mode')}>
+              <button
+                type="button"
+                aria-pressed={!room.gameMode}
+                onClick={() => room.setGameMode(false)}
+              >
+                {L('Texto', 'Text')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={room.gameMode}
+                onClick={() => room.setGameMode(true)}
+              >
+                {L('Jogo', 'Game')}
+              </button>
+            </div>
+            <p className="hint">
+              {room.gameMode
+                ? L('Modo Jogo: prioriza os quadros e usa a placa de vídeo.', 'Game mode: prioritizes frames and uses the graphics card.')
+                : L('Modo Texto: prioriza a nitidez para código e documentos.', 'Text mode: prioritizes sharpness for code and documents.')}
+            </p>
+            <div className="quality-grid" role="group" aria-label={L('Qualidade máxima', 'Maximum quality')}>
               {QUALITIES.map((q) => (
                 <button
                   key={q.id}
@@ -791,7 +813,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 onClick={() => void room.stopShare()}
               >
                 <Square size={16} aria-hidden />
-                Parar transmissão
+                {L('Parar transmissão', 'Stop streaming')}
               </button>
             ) : (
               <button
@@ -802,7 +824,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 disabled={room.startingShare}
               >
                 <MonitorUp size={17} aria-hidden />
-                {room.startingShare ? 'Abrindo o seletor…' : 'Transmitir minha tela'}
+                {room.startingShare ? L('Abrindo o seletor…', 'Opening the picker…') : L('Transmitir minha tela', 'Share my screen')}
               </button>
             )}
               </>
@@ -812,23 +834,23 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           <section>
             <div className="section-label">
               <span className="num">04/</span>
-              <span className="hud">Conexão</span>
+              <span className="hud">{L('Conexão', 'Connection')}</span>
             </div>
             <dl className="stats">
               <div>
-                <dt className="hud">Resolução real</dt>
+                <dt className="hud">{L('Resolução real', 'Real resolution')}</dt>
                 <dd>{resolution}</dd>
               </div>
               <div>
-                <dt className="hud">Taxa</dt>
+                <dt className="hud">{L('Taxa', 'Bitrate')}</dt>
                 <dd>{formatBitrate(room.stats.bitrate)}</dd>
               </div>
               <div>
-                <dt className="hud">Quadros</dt>
+                <dt className="hud">{L('Quadros', 'Frames')}</dt>
                 <dd>{room.stats.fps ? `${room.stats.fps} fps` : '—'}</dd>
               </div>
               <div>
-                <dt className="hud">Latência</dt>
+                <dt className="hud">{L('Latência', 'Latency')}</dt>
                 <dd>{room.stats.rttMs !== null ? `${room.stats.rttMs} ms` : '—'}</dd>
               </div>
             </dl>
@@ -837,7 +859,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
           <div className="rail-foot">
             <button type="button" className="btn ghost wide" onClick={onLeave}>
               <LogOut size={16} aria-hidden />
-              Sair da sala
+              {L('Sair da sala', 'Leave room')}
             </button>
           </div>
         </aside>
@@ -846,24 +868,24 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
         <button
           type="button"
           className="theater-restore"
-          aria-label="Mostrar painel lateral"
-          title="Mostrar painel"
+          aria-label={L('Mostrar painel lateral', 'Show side panel')}
+          title={L('Mostrar painel', 'Show panel')}
           onClick={() => setRailCollapsed(false)}
         >
           <ChevronLeft size={22} aria-hidden />
         </button>
       )}
       {room.kick && (
-        <div className="kick-popup" role="alertdialog" aria-label="Votação para remover pessoa">
+        <div className="kick-popup" role="alertdialog" aria-label={L('Votação para remover pessoa', 'Vote to remove person')}>
           <p>
-            Expulsar <strong>{room.kick.targetNick}</strong>?
+            {L('Expulsar', 'Remove')} <strong>{room.kick.targetNick}</strong>?
           </p>
           {room.kick.targetId !== room.myId ? (
             <div className="kick-actions">
               <button type="button" className="kick-yes" onClick={() => room.voteKick(true)} aria-label="Sim">
                 <Check size={18} aria-hidden /> {room.kick.yes.length}
               </button>
-              <button type="button" className="kick-no" onClick={() => room.voteKick(false)} aria-label="Não">
+              <button type="button" className="kick-no" onClick={() => room.voteKick(false)} aria-label={L('Não', 'No')}>
                 <X size={18} aria-hidden /> {room.kick.no.length}
               </button>
             </div>
@@ -880,9 +902,10 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
             className="qr-card"
             role="dialog"
             aria-modal="true"
-            aria-label="QR code da sala"
+            aria-label={L('QR code da sala', 'Room QR code')}
             onClick={(event) => event.stopPropagation()}
           >
+            <p className="qr-title">{L('Convite da sala', 'Room invite')}</p>
             <div className="qr-box">
               <QRCodeSVG
                 value={`${window.location.origin}/s/${code}`}
@@ -890,9 +913,9 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 marginSize={4}
               />
             </div>
-            <p className="hud">Aponte a câmera para entrar na sala</p>
+            <p className="hud">{window.location.host}</p>
             <button type="button" className="btn ghost wide" onClick={() => setShowQr(false)}>
-              Fechar
+              {L('Fechar', 'Close')}
             </button>
           </div>
         </div>
