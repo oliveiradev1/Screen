@@ -8,7 +8,18 @@ Cadastro opcional (login com Discord, só para mostrar o perfil na sala), sem ch
 
 ## Streaming
 
-Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo assistir junto, sincronizado. Só quem colocou o vídeo controla pausa, retomada e avanço. Vídeos com incorporação desativada não tocam no player.
+Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo assistir junto, sincronizado. Só quem colocou o vídeo controla pausa, retomada e avanço. Vídeos com incorporação desativada não tocam no player. Qualquer pessoa pode adicionar vídeos à fila; quando um termina, o próximo entra sozinho. Para pular o vídeo atual, a sala vota: a maioria decide.
+
+## A sala
+
+- **Palco com miniaturas**: tela transmitida e vídeo do YouTube coexistem; um fica grande, o outro em miniatura clicável no canto.
+- **Modo Jogo**: para gameplay, prioriza os quadros e usa H.264 com aceleração da placa de vídeo. O modo Texto prioriza a nitidez.
+- **Modo teatro**: recolha o painel lateral para a transmissão ocupar a tela toda.
+- **QR code**: convite da sala gerado no navegador, sem mandar o link para servidor nenhum.
+- **Expulsar por votação**: acima de duas pessoas, a sala pode votar para remover alguém.
+- **Picture-in-picture** da tela transmitida e lista curta de quem entrou e saiu.
+- **App instalável**: o botão "Baixar o app" instala o Screen no PC ou no celular, sem loja de aplicativos.
+- **Português e inglês**: botão EN/PT no topo.
 
 ## Como funciona
 
