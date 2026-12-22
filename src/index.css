@@ -1284,6 +1284,8 @@ button.person:hover {
 
 .transmission-tabs { grid-template-columns: 1fr 1fr; margin-bottom: 10px; }
 .streaming-frame { border: 0; width: 100%; height: 100%; }
+.streaming-player-wrap { position: relative; width: 100%; height: 100%; }
+.streaming-sound-btn { z-index: 7; }
 .streaming-input {
   width: 100%; box-sizing: border-box; margin-bottom: 10px;
   background: var(--panel); color: var(--ink);
