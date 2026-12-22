@@ -1534,7 +1534,18 @@ button.person:hover {
   cursor: pointer;
 }
 .install-btn:hover { background: #ff5f45; }
-.install-hint { max-width: 320px; }
+.install-hint-banner {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  padding: 10px 16px; background: var(--panel, #17181a);
+  border-bottom: 1px solid var(--line); font-size: 14px; text-align: center;
+}
+.install-hint-banner p { margin: 0; }
+.install-hint-close {
+  background: none; border: 1px solid var(--line); color: var(--muted);
+  border-radius: 999px; width: 28px; height: 28px; flex: none;
+  font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.install-hint-close:hover { color: var(--ink); }
 .lang-btn {
   background: none; border: 1px solid var(--line); color: var(--muted);
   border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 12px;

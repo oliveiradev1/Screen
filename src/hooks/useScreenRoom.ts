@@ -148,6 +148,18 @@ export function useScreenRoom(
   const pendingSignalsRef = useRef<{ raw: unknown; at: number }[]>([])
   const keysFetchRef = useRef<Promise<void> | null>(null)
   const fetchPeerKeysRef = useRef<(() => Promise<void>) | null>(null)
+  /* última busca de chaves motivada por assinatura inválida, por par:
+     evita martelar o banco se alguém mandar lixo assinado errado */
+  const badSigRefetchRef = useRef(new Map<string, number>())
+  const handleSignalRef = useRef<
+    ((raw: unknown, isRetry?: boolean) => Promise<void>) | null
+  >(null)
+  const remoteStreamsRef = useRef<Record<string, MediaStream>>({})
+  const lastResyncRef = useRef(new Map<string, number>())
+
+  useEffect(() => {
+    remoteStreamsRef.current = remoteStreams
+  }, [remoteStreams])
 
   const syncPeers = useCallback(() => {
     setPeers([...peersRef.current.values()])
@@ -699,8 +711,26 @@ current.controllerId !== myId.current
       let failed = false
       for (const peerId of peerIds) {
         try {
+        const existed = connsRef.current.has(peerId)
         const conn = ensureConnection(peerId)
         const pc = conn.pc
+        /* conexão reaproveitada de uma sessão anterior da mesma pessoa
+           (atualizou a página e voltou) pode estar morta por dentro:
+           reinicia o ICE para a nova instância receber mídia sem o
+           transmissor precisar parar e começar de novo */
+        if (
+          existed &&
+          (pc.connectionState === 'disconnected' ||
+            pc.connectionState === 'failed' ||
+            pc.iceConnectionState === 'disconnected' ||
+            pc.iceConnectionState === 'failed')
+        ) {
+          try {
+            pc.restartIce()
+          } catch {
+            /* a negociação abaixo tenta igual */
+          }
+        }
         for (const kind of ['video', 'audio'] as const) {
           const track = stream.getTracks().find((t) => t.kind === kind) ?? null
           const sender = pc.getSenders().find((s) => s.track?.kind === kind)
@@ -733,10 +763,10 @@ current.controllerId !== myId.current
   )
 
   const handleSignal = useCallback(
-    async (rawSignal: unknown) => {
+    async (rawSignal: unknown, isRetry = false) => {
       const signal = validateSignal(rawSignal)
       if (!signal || signal.from === myId.current) return
-      if (!signalLimiterRef.current.allow(signal.from)) return
+      if (!isRetry && !signalLimiterRef.current.allow(signal.from)) return
       /* identidade: com o registro de chaves ativo, evento sem
          assinatura válida da chave vinculada ao UUID do remetente
          é descartado. Falsificar o campo from não basta. */
@@ -751,16 +781,38 @@ current.controllerId !== myId.current
           void fetchPeerKeysRef.current?.()
           return
         }
-        if (!replayGuardRef.current.accept(signal.from, signal.ts, signal.nonce)) {
-          screenLog('signal-replay', { peer: shortId(signal.from) })
-          return
-        }
         const valid = await verifySignalSignature(
           signal as unknown as Record<string, unknown>,
           key,
         )
         if (!valid) {
+          /* Quem atualiza a página ou reabre o app volta com a mesma
+             conta, mas um par de chaves novo registrado no banco. A
+             chave em cache aqui é a da sessão anterior, então todo
+             sinal da pessoa (hello, resposta, ICE) falhava e ela
+             nunca recebia a transmissão que já estava no ar. Busca a
+             chave atual vinculada ao UUID no banco e reprocessa o
+             sinal uma vez; continua exigindo assinatura válida da
+             chave registrada, sem rebaixar a proteção. */
+          const lastRefetch = badSigRefetchRef.current.get(signal.from) ?? 0
+          if (!isRetry && Date.now() - lastRefetch > 3000) {
+            badSigRefetchRef.current.set(signal.from, Date.now())
+            await fetchPeerKeysRef.current?.()
+            const fresh = peerKeysRef.current.get(signal.from)
+            if (fresh && (fresh.x !== key.x || fresh.y !== key.y)) {
+              screenLog('signal-key-rotated', { peer: shortId(signal.from) })
+              await handleSignalRef.current?.(rawSignal, true)
+              return
+            }
+          }
           screenLog('signal-bad-signature', { peer: shortId(signal.from) })
+          return
+        }
+        /* anti-replay depois da assinatura: sinal com chave rotacionada
+           reprocessado não pode ser descartado pelo nonce já visto, e
+           replay de sinal capturado continua barrado pelo nonce */
+        if (!replayGuardRef.current.accept(signal.from, signal.ts, signal.nonce)) {
+          screenLog('signal-replay', { peer: shortId(signal.from) })
           return
         }
       }
@@ -957,6 +1009,7 @@ current.controllerId !== myId.current
       upsertPeer,
     ],
   )
+  handleSignalRef.current = handleSignal
 
   const stopShare = useCallback(async () => {
     const stream = localStreamRef.current
@@ -1102,6 +1155,27 @@ current.controllerId !== myId.current
           if (nickLeft) { setNotice(L(`${nickLeft} saiu da sala.`, `${nickLeft} left the room.`)); setEvents((e) => [L(`${nickLeft} saiu`, `${nickLeft} left`), ...e].slice(0, 6)) }
         }
       }
+      /* ressincronização: pessoa marcada AO VIVO na presença mas sem
+         mídia chegando aqui (oferta perdida, volta de página
+         atualizada) reanuncia a presença; quem transmite responde
+         religando as trilhas e o estado do YouTube/fila, sem
+         precisar parar e começar de novo */
+      for (const peer of peersRef.current.values()) {
+        if (!peer.live || remoteStreamsRef.current[peer.id]) continue
+        const peerConn = connsRef.current.get(peer.id)
+        if (peerConn?.pc.connectionState === 'connected') continue
+        const last = lastResyncRef.current.get(peer.id) ?? 0
+        if (Date.now() - last < 10_000) continue
+        lastResyncRef.current.set(peer.id, Date.now())
+        screenLog('resync-hello', { peer: shortId(peer.id) })
+        sendSignal({
+          type: 'hello',
+          from: myId.current,
+          nick,
+          live: localLiveRef.current,
+          profile: profileRef.current,
+        })
+      }
       const livePeer = [...peersRef.current.values()].find((p) => p.live)
       const conn = livePeer
         ? connsRef.current.get(livePeer.id)
@@ -1187,7 +1261,7 @@ current.controllerId !== myId.current
       }
     }, 2000)
     return () => window.clearInterval(timer)
-  }, [phase, applySenderParams, closePeer, scheduleRestart])
+  }, [phase, applySenderParams, closePeer, scheduleRestart, nick, sendSignal])
 
   /* entrada na sala */
   useEffect(() => {
@@ -1301,7 +1375,7 @@ current.controllerId !== myId.current
       /* identidade assinada é obrigatória: sem registro de chave a
          sala não abre, em vez de cair para sinalização sem assinatura.
          A migration precisa estar aplicada antes do deploy. */
-      const fetchPeerKeys = async (): Promise<void> => {
+      const fetchPeerKeys = async (attempt = 0): Promise<void> => {
         if (keysFetchRef.current) return keysFetchRef.current
         keysFetchRef.current = (async () => {
           const { data: keys } = await supabase.rpc('room_peer_keys', {
@@ -1314,10 +1388,19 @@ current.controllerId !== myId.current
           }
           const queued = pendingSignalsRef.current.splice(0)
           for (const item of queued) {
-            if (Date.now() - item.at < 30_000) void handleSignal(item.raw)
+            if (Date.now() - item.at < 30_000) await handleSignal(item.raw)
           }
         })().finally(() => {
           keysFetchRef.current = null
+          /* sinal reenfileirado porque a chave ainda não estava no
+             banco na primeira busca não pode ficar preso esperando
+             um próximo evento: busca de novo algumas vezes */
+          const stillPending = pendingSignalsRef.current.some(
+            (item) => Date.now() - item.at < 30_000,
+          )
+          if (stillPending && attempt < 3 && !cancelled) {
+            window.setTimeout(() => void fetchPeerKeys(attempt + 1), 1000)
+          }
         })
         return keysFetchRef.current
       }
@@ -1396,7 +1479,10 @@ current.controllerId !== myId.current
             profile: sanitizeDiscordProfile(other.profile),
           })
           if (isNew) {
-            if (keysEnforcedRef.current && !peerKeysRef.current.has(other.peerId)) {
+            /* busca sempre, mesmo já tendo chave em cache: quem voltou
+               com a mesma conta registrou chave nova, e a antiga em
+               cache faria todo sinal dela ser descartado */
+            if (keysEnforcedRef.current) {
               void fetchPeerKeysRef.current?.()
             }
             sendSignal({

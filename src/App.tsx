@@ -275,11 +275,7 @@ export default function App() {
               {t(lang, 'install')}
             </button>
           )}
-          {installHint && !installed && (
-            <span className="hud install-hint">
-              {t(lang, 'installHint')}
-            </span>
-          )}
+
           <button type="button" className="lang-btn" onClick={toggleLang} aria-label="Language">
             {lang === 'pt' ? 'EN' : 'PT'}
           </button>
@@ -295,6 +291,19 @@ export default function App() {
           </a>
         </div>
       </header>
+      {installHint && !installed && (
+        <div className="install-hint-banner" role="status">
+          <p>{t(lang, 'installHint')}</p>
+          <button
+            type="button"
+            className="install-hint-close"
+            aria-label={L('Fechar instruções de instalação', 'Close install instructions')}
+            onClick={() => setInstallHint(false)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {session ? (
         <Room

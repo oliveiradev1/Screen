@@ -34,6 +34,35 @@ interface Props {
    da presença atual, então somem junto quando a pessoa sai */
 type SelectedProfile = 'self' | string
 
+/* título do vídeo da fila pelo oEmbed público do YouTube; sem chave,
+   com cache por vídeo e o link bruto como reserva se falhar */
+const queueTitleCache = new Map<string, string>()
+function QueueVideoTitle({ videoId }: { videoId: string }) {
+  const [title, setTitle] = useState<string | null>(
+    () => queueTitleCache.get(videoId) ?? null,
+  )
+  useEffect(() => {
+    if (title) return
+    let cancelled = false
+    const url = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      `https://www.youtube.com/watch?v=${videoId}`,
+    )}&format=json`
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { title?: unknown } | null) => {
+        if (cancelled || typeof data?.title !== 'string') return
+        const clean = data.title.slice(0, 120)
+        queueTitleCache.set(videoId, clean)
+        setTitle(clean)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [videoId, title])
+  return <>{title ?? `youtube.com/watch?v=${videoId}`}</>
+}
+
 const CONNECTION_LABEL: Record<string, string> = {
   idle: L('Aguardando', 'Waiting'),
   connecting: L('Conectando', 'Connecting'),
@@ -747,7 +776,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     {room.queue.map((item, index) => (
                       <li key={item.id}>
                         <span>
-                          {index + 1}. youtube.com/watch?v={item.videoId}
+                          {index + 1}. <QueueVideoTitle videoId={item.videoId} />
                           <small> por {item.nick}</small>
                         </span>
                         <button
