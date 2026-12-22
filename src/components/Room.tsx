@@ -695,8 +695,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                         : L('Vídeo colocado por outra pessoa da sala, sincronizado para todo mundo.', 'Video added by someone else in the room, synced for everyone.')}
                     </p>
                 <p className="hint">
-                  Fila aberta: qualquer pessoa da sala pode adicionar o
-                  próximo vídeo.
+                  {L('Fila aberta: qualquer pessoa da sala pode adicionar o próximo vídeo.', 'Open queue: anyone in the room can add the next video.')}
                 </p>
                 <input
                   className="streaming-input"
@@ -718,14 +717,26 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 >
                   {L('Adicionar à fila', 'Add to queue')}
                 </button>
+                    {/* tirar o vídeo atual: quem colocou tira na hora;
+                        quem não colocou abre votação e a maioria tira */}
                     <button
                       type="button"
-                      className="btn ghost wide"
-                      onClick={room.voteSkip}
+                      className={iControlStreaming ? 'btn danger wide' : 'btn ghost wide'}
+                      onClick={room.removeCurrentVideo}
                     >
-                      {room.skipVotes.includes(room.myId)
-                        ? L('Retirar meu voto', 'Remove my vote')
-                        : L('Votar para pular', 'Vote to skip')} ({room.skipVotes.length}/{skipNeeded})
+                      {iControlStreaming ? (
+                        <>
+                          <Square size={16} aria-hidden />
+                          {L('Tirar o vídeo', 'Remove the video')}
+                        </>
+                      ) : (
+                        <>
+                          {room.skipVotes.includes(room.myId)
+                            ? L('Retirar meu voto para tirar', 'Remove my vote to remove')
+                            : L('Votar para tirar o vídeo', 'Vote to remove the video')}{' '}
+                          ({room.skipVotes.length}/{skipNeeded})
+                        </>
+                      )}
                     </button>
                     {iControlStreaming && (
                       <button
@@ -733,17 +744,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                         className="btn ghost wide"
                         onClick={() => setToggleSignal((n) => n + 1)}
                       >
-                        Pausar ou retomar o vídeo
-                      </button>
-                    )}
-                    {iControlStreaming && (
-                      <button
-                        type="button"
-                        className="btn danger wide"
-                        onClick={() => room.setStreamingVideo(null)}
-                      >
-                        <Square size={16} aria-hidden />
-                        Tirar o vídeo
+                        {L('Pausar ou retomar o vídeo', 'Pause or resume the video')}
                       </button>
                     )}
                   </>
@@ -767,7 +768,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                       onClick={addStreaming}
                       disabled={!youtubeLink.trim()}
                     >
-                      Colocar para a sala
+                      {L('Colocar para a sala', 'Play for the room')}
                     </button>
                   </>
                 )}

@@ -156,6 +156,12 @@ export function useScreenRoom(
   >(null)
   const remoteStreamsRef = useRef<Record<string, MediaStream>>({})
   const lastResyncRef = useRef(new Map<string, number>())
+  /* último conjunto de parâmetros aplicado em cada sender: reaplicar
+     o mesmo valor reconfigura o codificador de vídeo à toa, e
+     reconfiguração repetida é gatilho conhecido de crash do
+     renderizador no Chromium/Brave (STATUS_ILLEGAL_INSTRUCTION) */
+  const senderParamsRef = useRef(new WeakMap<RTCRtpSender, string>())
+  const lastAdaptiveRef = useRef(0)
 
   useEffect(() => {
     remoteStreamsRef.current = remoteStreams
@@ -332,6 +338,19 @@ current.controllerId !== myId.current
     setStreamingVideo(next ? next.videoId : null)
   }, [sendQueue, setStreamingVideo])
 
+  /* botão de tirar o vídeo atual, na área da fila: quem colocou
+     tira na hora (e os votos zeram, para não valerem no próximo
+     vídeo); quem não colocou vota, e a maioria tira — se houver
+     próximo na fila, ele entra no lugar */
+  const removeCurrentVideo = useCallback(() => {
+    if (streamingRef.current?.controllerId === myId.current) {
+      sendQueue(queueRef.current.items, [])
+      setStreamingVideo(null)
+    } else {
+      voteSkip()
+    }
+  }, [sendQueue, setStreamingVideo, voteSkip])
+
   const sendKick = useCallback(
     (state: NonNullable<typeof kick>) => {
       kickRef.current = state
@@ -457,23 +476,30 @@ current.controllerId !== myId.current
           if (!params.encodings?.length) params.encodings = [{}]
           if (sender.track.kind === 'video') {
             params.encodings[0].maxBitrate = perViewer
-            params.encodings[0].maxFramerate = 60
-            /* qualidade automática: rede ruim reduz taxa e resolução
-               em degraus; rede limpa devolve aos poucos */
-            params.encodings[0].scaleResolutionDownBy =
-              bitrateFactorRef.current < 0.5
-                ? 2
-                : bitrateFactorRef.current < 0.8
-                  ? 1.5
-                  : 1
-            params.degradationPreference =
-              gameModeRef.current || bitrateFactorRef.current < 0.8
-                ? 'maintain-framerate'
-                : 'maintain-resolution'
+            /* Modo Texto é tela parada: teto de 30 fps corta pela
+               metade o trabalho do codificador sem perder nitidez.
+               60 fps só no Modo Jogo, que é movimento. */
+            params.encodings[0].maxFramerate = gameModeRef.current ? 60 : 30
+            /* qualidade automática mexe só na taxa. Mudar a escala de
+               resolução no meio da transmissão obriga o codificador
+               a reiniciar com outro tamanho, outro gatilho de crash
+               em placa/driver fraco; a resolução fica a escolhida. */
+            params.encodings[0].scaleResolutionDownBy = 1
+            params.degradationPreference = gameModeRef.current
+              ? 'maintain-framerate'
+              : 'maintain-resolution'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }
+          const signature = JSON.stringify([
+            params.encodings[0].maxBitrate,
+            params.encodings[0].maxFramerate,
+            params.encodings[0].scaleResolutionDownBy,
+            params.degradationPreference,
+          ])
+          if (senderParamsRef.current.get(sender) === signature) continue
           await sender.setParameters(params)
+          senderParamsRef.current.set(sender, signature)
         } catch {
           /* alguns navegadores recusam parâmetros antes da negociação */
         }
@@ -486,7 +512,16 @@ current.controllerId !== myId.current
       gameModeRef.current = on
       setGameModeState(on)
       const track = localStreamRef.current?.getVideoTracks()[0]
-      if (track) track.contentHint = on ? 'motion' : 'detail'
+      if (track) {
+        track.contentHint = on ? 'motion' : 'detail'
+        /* trocar de modo no meio da transmissão também troca o teto
+           de quadros da captura, não só o do codificador */
+        void track
+          .applyConstraints({
+            frameRate: { ideal: on ? 60 : 30, max: on ? 60 : 30 },
+          })
+          .catch(() => undefined)
+      }
       void applySenderParams()
     },
     [applySenderParams],
@@ -498,11 +533,14 @@ current.controllerId !== myId.current
     if (!caps) return
     const rank = (mime: string) => {
       const m = mime.toLowerCase()
-      /* modo jogo: H.264 primeiro, porque a placa de vídeo codifica
-         e o processador fica livre para o jogo */
-      if (gameModeRef.current && m.includes('h264')) return 0
-      if (m.includes('vp9')) return gameModeRef.current ? 1 : 0
-      if (m.includes('h264')) return 1
+      /* H.264 primeiro nos dois modos: a placa de vídeo codifica e
+         o processador fica livre. VP9 em 1080p é codificação por
+         software pesada, e em PC fraco o renderizador do
+         Chromium/Brave cai no meio da transmissão
+         (STATUS_ILLEGAL_INSTRUCTION). VP9 segue como reserva
+         quando o outro lado não aceita H.264. */
+      if (m.includes('h264')) return 0
+      if (m.includes('vp9')) return 1
       if (m.includes('vp8')) return 2
       if (m.includes('av1')) return 3
       return 4
@@ -832,7 +870,7 @@ current.controllerId !== myId.current
         if (streamingRef.current?.controllerId === myId.current) {
           sendStreaming(streamingRef.current)
         }
-        if (queueRef.current.items.length > 0) {
+        if (queueRef.current.items.length > 0 || queueRef.current.skipVotes.length > 0) {
           sendQueue(queueRef.current.items, queueRef.current.skipVotes)
         }
         if (localLiveRef.current) await attachLocalTracks(signal.from)
@@ -1047,7 +1085,7 @@ current.controllerId !== myId.current
         video: {
           width: { ideal: q.width },
           height: { ideal: q.height },
-          frameRate: { ideal: gameModeRef.current ? 60 : 30, max: 60 },
+          frameRate: { ideal: gameModeRef.current ? 60 : 30, max: gameModeRef.current ? 60 : 30 },
         },
         audio: {
           echoCancellation: false,
@@ -1114,7 +1152,7 @@ current.controllerId !== myId.current
           .applyConstraints({
             width: { ideal: q.width },
             height: { ideal: q.height },
-            frameRate: { ideal: gameModeRef.current ? 60 : 30, max: 60 },
+            frameRate: { ideal: gameModeRef.current ? 60 : 30, max: gameModeRef.current ? 60 : 30 },
           })
           .catch(() => undefined)
       }
@@ -1245,14 +1283,23 @@ current.controllerId !== myId.current
         /* qualidade adaptativa: perda alta reduz a taxa enviada em
            degraus, sem mexer na resolução escolhida; rede limpa
            devolve o teto aos poucos */
-        if (packetsLost !== null && packets && packets > 100) {
+        /* degrau no máximo a cada 6s: mudar a taxa a cada leitura
+           reconfigura o codificador sem parar */
+        if (
+          packetsLost !== null &&
+          packets &&
+          packets > 100 &&
+          Date.now() - lastAdaptiveRef.current >= 6000
+        ) {
           const lossRatio = packetsLost / packets
           if (lossRatio > 0.08 && bitrateFactorRef.current > 0.35) {
             bitrateFactorRef.current = Math.max(0.35, bitrateFactorRef.current * 0.7)
+            lastAdaptiveRef.current = Date.now()
             screenLog('bitrate-down', { factor: bitrateFactorRef.current, relay })
             void applySenderParams()
           } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
             bitrateFactorRef.current = Math.min(1, bitrateFactorRef.current * 1.25)
+            lastAdaptiveRef.current = Date.now()
             void applySenderParams()
           }
         }
@@ -1590,7 +1637,7 @@ current.controllerId !== myId.current
         if (streamingRef.current?.controllerId === myId.current) {
           sendStreaming(streamingRef.current)
         }
-        if (queueRef.current.items.length > 0) {
+        if (queueRef.current.items.length > 0 || queueRef.current.skipVotes.length > 0) {
           sendQueue(queueRef.current.items, queueRef.current.skipVotes)
         }
       }, 8000)
@@ -1721,6 +1768,7 @@ current.controllerId !== myId.current
     addToQueue,
     removeFromQueue,
     voteSkip,
+    removeCurrentVideo,
     advanceQueue,
     kick,
     kicked,
