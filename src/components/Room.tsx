@@ -19,6 +19,7 @@ import { useScreenRoom, type PeerInfo } from '../hooks/useScreenRoom'
 import type { DiscordProfile } from '../lib/discord'
 import { QUALITIES, formatBitrate } from '../lib/screen'
 import { parseYouTubeId } from '../lib/youtube'
+import { skipVotesNeeded } from '../lib/stability'
 import { StreamingPlayer } from './StreamingPlayer'
 import { ProfileCard } from './ProfileCard'
 
@@ -33,6 +34,35 @@ interface Props {
 /* 'self' ou o id de quem está na sala; os dados do cartão são derivados
    da presença atual, então somem junto quando a pessoa sai */
 type SelectedProfile = 'self' | string
+
+/* título do vídeo da fila pelo oEmbed público do YouTube; sem chave,
+   com cache por vídeo e o link bruto como reserva se falhar */
+const queueTitleCache = new Map<string, string>()
+function QueueVideoTitle({ videoId }: { videoId: string }) {
+  const [title, setTitle] = useState<string | null>(
+    () => queueTitleCache.get(videoId) ?? null,
+  )
+  useEffect(() => {
+    if (title) return
+    let cancelled = false
+    const url = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      `https://www.youtube.com/watch?v=${videoId}`,
+    )}&format=json`
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { title?: unknown } | null) => {
+        if (cancelled || typeof data?.title !== 'string') return
+        const clean = data.title.slice(0, 120)
+        queueTitleCache.set(videoId, clean)
+        setTitle(clean)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [videoId, title])
+  return <>{title ?? `youtube.com/watch?v=${videoId}`}</>
+}
 
 const CONNECTION_LABEL: Record<string, string> = {
   idle: L('Aguardando', 'Waiting'),
@@ -62,7 +92,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
     } catch {
       saved = 0
     }
-    return saved >= 220 && saved <= 520 ? saved : 320
+    return saved >= 220 && saved <= 520 ? saved : 300
   })
   const [railCollapsed, setRailCollapsed] = useState(false)
   const [playbackBlocked, setPlaybackBlocked] = useState(false)
@@ -139,7 +169,8 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
   const iControlStreaming = streaming?.controllerId === room.myId
 
   const totalPeople = room.peers.length + 1
-  const skipNeeded = Math.floor(totalPeople / 2) + 1
+  /* maioria de quem não colocou o vídeo: com 2 pessoas, o voto do outro já tira */
+  const skipNeeded = skipVotesNeeded(totalPeople)
   useEffect(() => {
     if (
       streaming &&
@@ -666,8 +697,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                         : L('Vídeo colocado por outra pessoa da sala, sincronizado para todo mundo.', 'Video added by someone else in the room, synced for everyone.')}
                     </p>
                 <p className="hint">
-                  Fila aberta: qualquer pessoa da sala pode adicionar o
-                  próximo vídeo.
+                  {L('Fila aberta: qualquer pessoa da sala pode adicionar o próximo vídeo.', 'Open queue: anyone in the room can add the next video.')}
                 </p>
                 <input
                   className="streaming-input"
@@ -689,14 +719,26 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                 >
                   {L('Adicionar à fila', 'Add to queue')}
                 </button>
+                    {/* tirar o vídeo atual: quem colocou tira na hora;
+                        quem não colocou abre votação e a maioria tira */}
                     <button
                       type="button"
-                      className="btn ghost wide"
-                      onClick={room.voteSkip}
+                      className={iControlStreaming ? 'btn danger wide' : 'btn ghost wide'}
+                      onClick={room.removeCurrentVideo}
                     >
-                      {room.skipVotes.includes(room.myId)
-                        ? L('Retirar meu voto', 'Remove my vote')
-                        : L('Votar para pular', 'Vote to skip')} ({room.skipVotes.length}/{skipNeeded})
+                      {iControlStreaming ? (
+                        <>
+                          <Square size={16} aria-hidden />
+                          {L('Tirar o vídeo', 'Remove the video')}
+                        </>
+                      ) : (
+                        <>
+                          {room.skipVotes.includes(room.myId)
+                            ? L('Retirar meu voto para tirar', 'Remove my vote to remove')
+                            : L('Votar para tirar o vídeo', 'Vote to remove the video')}{' '}
+                          ({room.skipVotes.length}/{skipNeeded})
+                        </>
+                      )}
                     </button>
                     {iControlStreaming && (
                       <button
@@ -704,17 +746,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                         className="btn ghost wide"
                         onClick={() => setToggleSignal((n) => n + 1)}
                       >
-                        Pausar ou retomar o vídeo
-                      </button>
-                    )}
-                    {iControlStreaming && (
-                      <button
-                        type="button"
-                        className="btn danger wide"
-                        onClick={() => room.setStreamingVideo(null)}
-                      >
-                        <Square size={16} aria-hidden />
-                        Tirar o vídeo
+                        {L('Pausar ou retomar o vídeo', 'Pause or resume the video')}
                       </button>
                     )}
                   </>
@@ -738,7 +770,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                       onClick={addStreaming}
                       disabled={!youtubeLink.trim()}
                     >
-                      Colocar para a sala
+                      {L('Colocar para a sala', 'Play for the room')}
                     </button>
                   </>
                 )}
@@ -747,7 +779,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     {room.queue.map((item, index) => (
                       <li key={item.id}>
                         <span>
-                          {index + 1}. youtube.com/watch?v={item.videoId}
+                          {index + 1}. <QueueVideoTitle videoId={item.videoId} />
                           <small> por {item.nick}</small>
                         </span>
                         <button
@@ -790,7 +822,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
             </div>
             <p className="hint">
               {room.gameMode
-                ? L('Modo Jogo: prioriza os quadros e usa a placa de vídeo.', 'Game mode: prioritizes frames and uses the graphics card.')
+                ? L('Modo Jogo: movimento em 60 quadros, até 720p para não derrubar a página.', 'Game mode: motion at 60 frames, up to 720p so the page does not crash.')
                 : L('Modo Texto: prioriza a nitidez para código e documentos.', 'Text mode: prioritizes sharpness for code and documents.')}
             </p>
             <div className="quality-grid" role="group" aria-label={L('Qualidade máxima', 'Maximum quality')}>

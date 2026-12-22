@@ -12,7 +12,12 @@ import {
   type PeerIdentity,
 } from '../lib/identity'
 import { screenLog, shortId } from '../lib/log'
-import { FrozenDetector, PresenceGrace } from '../lib/stability'
+import {
+  FrozenDetector,
+  PresenceGrace,
+  SAFE_CAPTURE,
+  gameCaptureCap,
+} from '../lib/stability'
 import {
   SignalRateLimiter,
   validateSignal,
@@ -135,6 +140,12 @@ export function useScreenRoom(
   const iceServersRef = useRef<RTCIceServer[]>(stunServers())
   const statsPrevRef = useRef<{ bytes: number; at: number } | null>(null)
   const startingShareRef = useRef(false)
+  /* caminho seguro pós-crash: VP9 + teto 720p (ver stability.ts) */
+  const safeEncodeRef = useRef(false)
+  /* crash anterior especificamente no Modo Jogo: próxima tentativa
+     do Jogo cai para 480p60 (ver stability.ts) */
+  const gameCrashedRef = useRef(false)
+  const qualityTouchedRef = useRef(false)
   const phaseRef = useRef<Phase>('joining')
   const profileRef = useRef<DiscordProfile | null>(sanitizeDiscordProfile(discordProfile))
   const signalLimiterRef = useRef(new SignalRateLimiter())
@@ -148,6 +159,24 @@ export function useScreenRoom(
   const pendingSignalsRef = useRef<{ raw: unknown; at: number }[]>([])
   const keysFetchRef = useRef<Promise<void> | null>(null)
   const fetchPeerKeysRef = useRef<(() => Promise<void>) | null>(null)
+  /* última busca de chaves motivada por assinatura inválida, por par:
+     evita martelar o banco se alguém mandar lixo assinado errado */
+  const badSigRefetchRef = useRef(new Map<string, number>())
+  const handleSignalRef = useRef<
+    ((raw: unknown, isRetry?: boolean) => Promise<void>) | null
+  >(null)
+  const remoteStreamsRef = useRef<Record<string, MediaStream>>({})
+  const lastResyncRef = useRef(new Map<string, number>())
+  /* último conjunto de parâmetros aplicado em cada sender: reaplicar
+     o mesmo valor reconfigura o codificador de vídeo à toa, e
+     reconfiguração repetida é gatilho conhecido de crash do
+     renderizador no Chromium/Brave (STATUS_ILLEGAL_INSTRUCTION) */
+  const senderParamsRef = useRef(new WeakMap<RTCRtpSender, string>())
+  const lastAdaptiveRef = useRef(0)
+
+  useEffect(() => {
+    remoteStreamsRef.current = remoteStreams
+  }, [remoteStreams])
 
   const syncPeers = useCallback(() => {
     setPeers([...peersRef.current.values()])
@@ -232,7 +261,7 @@ export function useScreenRoom(
             updatedAt: Date.now(),
             control: 'owner',
             lastReporterId: myId.current,
-            rev: Date.now(),
+            rev: Math.max(Date.now(), (streamingRef.current?.rev ?? 0) + 1),
           }
         : null
       streamingRef.current = state
@@ -256,7 +285,7 @@ current.controllerId !== myId.current
         position,
         updatedAt: Date.now(),
         lastReporterId: myId.current,
-        rev: Date.now(),
+        rev: Math.max(Date.now(), current.rev + 1),
       }
       streamingRef.current = state
       setStreaming(state)
@@ -270,7 +299,11 @@ current.controllerId !== myId.current
       items: { id: string; videoId: string; nick: string }[],
       votes: string[],
     ) => {
-      const rev = Date.now()
+      /* revisão monotônica a partir da última vista, não só o relógio
+         local: se o aparelho de quem votou está adiantado, a limpeza
+         da fila/votos de quem controla chegaria com revisão menor e
+         seria descartada naquela tela */
+      const rev = Math.max(Date.now(), queueRef.current.rev + 1)
       queueRef.current = { items, skipVotes: votes, rev }
       setQueue(items)
       setSkipVotes(votes)
@@ -319,6 +352,19 @@ current.controllerId !== myId.current
     sendQueue(rest, [])
     setStreamingVideo(next ? next.videoId : null)
   }, [sendQueue, setStreamingVideo])
+
+  /* botão de tirar o vídeo atual, na área da fila: quem colocou
+     tira na hora (e os votos zeram, para não valerem no próximo
+     vídeo); quem não colocou vota, e a maioria tira — se houver
+     próximo na fila, ele entra no lugar */
+  const removeCurrentVideo = useCallback(() => {
+    if (streamingRef.current?.controllerId === myId.current) {
+      sendQueue(queueRef.current.items, [])
+      setStreamingVideo(null)
+    } else {
+      voteSkip()
+    }
+  }, [sendQueue, setStreamingVideo, voteSkip])
 
   const sendKick = useCallback(
     (state: NonNullable<typeof kick>) => {
@@ -418,6 +464,70 @@ current.controllerId !== myId.current
     }
   }, [discordProfile, sendStreamState, trackPresence])
 
+  /* Detecção de crash: ao transmitir, um marcador fica no
+     sessionStorage. Parar normalmente ou recarregar a página limpa
+     o marcador (beforeunload); se a página voltar com o marcador
+     presente, a transmissão anterior morreu com o renderizador
+     (STATUS_ILLEGAL_INSTRUCTION, suspeito: codificador H.264 por
+     hardware/driver). Aí o caminho seguro liga sozinho e fica
+     guardado para as próximas visitas neste navegador. */
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem('screen:safe-encode') === '1') {
+        safeEncodeRef.current = true
+      }
+      /* marcador do Jogo fica no localStorage, não no sessionStorage:
+         se a aba caiu e a pessoa abre o link em outra aba, o
+         sessionStorage é novo e o caminho seguro nunca ligava */
+      if (window.localStorage.getItem('screen:game-transmitting') === '1') {
+        window.localStorage.removeItem('screen:game-transmitting')
+        gameCrashedRef.current = true
+        setNotice(
+          L('A transmissão anterior no Modo Jogo caiu junto com a página. A próxima tentativa vai em 480p60, mais estável neste computador.', 'The previous Game mode stream crashed with the page. The next try will use 480p60, more stable on this computer.'),
+        )
+      }
+      if (window.sessionStorage.getItem('screen:transmitting') === '1') {
+        window.sessionStorage.removeItem('screen:transmitting')
+        safeEncodeRef.current = true
+        window.localStorage.setItem('screen:safe-encode', '1')
+        setNotice(
+          L('A transmissão anterior caiu junto com a página. Liguei o caminho seguro: VP9 em até 720p, mais estável neste computador.', 'The previous stream crashed with the page. Safe path on: VP9 up to 720p, more stable on this computer.'),
+        )
+      }
+    } catch {
+      /* armazenamento indisponível: segue no caminho normal */
+    }
+    const clearMarker = () => {
+      try {
+        window.sessionStorage.removeItem('screen:transmitting')
+        window.localStorage.removeItem('screen:game-transmitting')
+      } catch {
+        /* ignore */
+      }
+    }
+    window.addEventListener('beforeunload', clearMarker)
+    return () => window.removeEventListener('beforeunload', clearMarker)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /* Teto efetivo de captura: Modo Texto como sempre (caminho seguro
+     720p, senão a qualidade escolhida). Modo Jogo tem teto próprio
+     em stability.ts: 540p60 padrão, 720p60 no máximo, 480p60 depois
+     de um crash no Jogo. */
+  const captureCap = useCallback(() => {
+    const q = qualityById(qualityRef.current)
+    if (gameModeRef.current) {
+      return gameCaptureCap({
+        qualityHeight: q.height,
+        qualityTouched: qualityTouchedRef.current,
+        safeEncode: safeEncodeRef.current,
+        gameCrashed: gameCrashedRef.current,
+      })
+    }
+    if (safeEncodeRef.current) return SAFE_CAPTURE
+    return q
+  }, [])
+
   const refreshConnection = useCallback(() => {
     const states = [...connsRef.current.values()].map((c) => c.pc.connectionState)
     if (states.length === 0) setConnection('idle')
@@ -433,7 +543,17 @@ current.controllerId !== myId.current
   const applySenderParams = useCallback(async (onlyPeerId?: string) => {
     const q = qualityById(qualityRef.current)
     const viewers = Math.max(1, connsRef.current.size)
-    const perViewer = Math.round((q.maxBitrate * bitrateFactorRef.current) / viewers)
+    /* Modo Jogo usa a taxa do teto próprio (540p60 = 2,8 Mb/s): taxa
+       alta satura upload doméstico, o jogo sente no ping e o
+       codificador trabalha mais */
+    const capped = captureCap()
+    const cap = gameModeRef.current
+      ? capped.maxBitrate
+      : Math.min(q.maxBitrate, capped.maxBitrate)
+    /* no Jogo a taxa é fixa: fator adaptativo mudando a taxa no meio
+       reconfigura o codificador, um dos suspeitos do crash */
+    const factor = gameModeRef.current ? 1 : bitrateFactorRef.current
+    const perViewer = Math.round((cap * factor) / viewers)
     const targets = onlyPeerId
       ? [connsRef.current.get(onlyPeerId)].filter(Boolean)
       : [...connsRef.current.values()]
@@ -445,39 +565,69 @@ current.controllerId !== myId.current
           if (!params.encodings?.length) params.encodings = [{}]
           if (sender.track.kind === 'video') {
             params.encodings[0].maxBitrate = perViewer
-            params.encodings[0].maxFramerate = 60
-            /* qualidade automática: rede ruim reduz taxa e resolução
-               em degraus; rede limpa devolve aos poucos */
-            params.encodings[0].scaleResolutionDownBy =
-              bitrateFactorRef.current < 0.5
-                ? 2
-                : bitrateFactorRef.current < 0.8
-                  ? 1.5
-                  : 1
-            params.degradationPreference =
-              gameModeRef.current || bitrateFactorRef.current < 0.8
-                ? 'maintain-framerate'
-                : 'maintain-resolution'
+            /* Modo Texto é tela parada: teto de 30 fps corta pela
+               metade o trabalho do codificador sem perder nitidez.
+               60 fps só no Modo Jogo, que é movimento. */
+            params.encodings[0].maxFramerate = gameModeRef.current ? 60 : 30
+            /* qualidade automática mexe só na taxa. Mudar a escala de
+               resolução no meio da transmissão obriga o codificador
+               a reiniciar com outro tamanho, outro gatilho de crash
+               em placa/driver fraco; a resolução fica a escolhida. */
+            /* resolução fixa nos dois modos: no Jogo, o
+               maintain-framerate com escala livre fazia o navegador
+               redimensionar a imagem no meio da transmissão para
+               segurar os quadros, e cada redimensionamento
+               reconfigura o codificador — suspeito direto do crash
+               que só acontecia no Jogo. Sob pressão ele derruba
+               quadros, não o tamanho. */
+            params.encodings[0].scaleResolutionDownBy = 1
+            params.degradationPreference = 'maintain-resolution'
+            params.encodings[0].networkPriority = gameModeRef.current
+              ? 'medium'
+              : 'high'
+            params.encodings[0].priority = gameModeRef.current
+              ? 'medium'
+              : 'high'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }
+          const signature = JSON.stringify([
+            params.encodings[0].maxBitrate,
+            params.encodings[0].maxFramerate,
+            params.encodings[0].scaleResolutionDownBy,
+            params.degradationPreference,
+          ])
+          if (senderParamsRef.current.get(sender) === signature) continue
           await sender.setParameters(params)
+          senderParamsRef.current.set(sender, signature)
         } catch {
           /* alguns navegadores recusam parâmetros antes da negociação */
         }
       }
     }
-  }, [])
+  }, [captureCap])
 
   const setGameMode = useCallback(
     (on: boolean) => {
       gameModeRef.current = on
       setGameModeState(on)
       const track = localStreamRef.current?.getVideoTracks()[0]
-      if (track) track.contentHint = on ? 'motion' : 'detail'
+      if (track) {
+        track.contentHint = on ? 'motion' : 'detail'
+        /* trocar de modo no meio da transmissão também troca o teto
+           de quadros da captura, não só o do codificador */
+        const capNow = captureCap()
+        void track
+          .applyConstraints({
+            width: { ideal: capNow.width, max: capNow.width },
+            height: { ideal: capNow.height, max: capNow.height },
+            frameRate: { ideal: on ? 60 : 30, max: on ? 60 : 30 },
+          })
+          .catch(() => undefined)
+      }
       void applySenderParams()
     },
-    [applySenderParams],
+    [applySenderParams, captureCap],
   )
 
   const preferCodecs = useCallback((pc: RTCPeerConnection) => {
@@ -486,11 +636,35 @@ current.controllerId !== myId.current
     if (!caps) return
     const rank = (mime: string) => {
       const m = mime.toLowerCase()
-      /* modo jogo: H.264 primeiro, porque a placa de vídeo codifica
-         e o processador fica livre para o jogo */
-      if (gameModeRef.current && m.includes('h264')) return 0
-      if (m.includes('vp9')) return gameModeRef.current ? 1 : 0
-      if (m.includes('h264')) return 1
+      /* Modo Jogo: VP8 primeiro. É codificação por software leve e
+         madura, longe do H.264 por hardware/driver e do VP9 pesado
+         em 60fps — os dois caminhos que já derrubaram a página
+         dele telando movimento. O Modo Texto segue no ranking de
+         baixo, intocado. */
+      if (gameModeRef.current) {
+        if (m.includes('vp8')) return 0
+        if (m.includes('vp9')) return 1
+        if (m.includes('h264')) return 2
+        if (m.includes('av1')) return 3
+        return 4
+      }
+      /* H.264 primeiro nos dois modos: a placa de vídeo codifica e
+         o processador fica livre. VP9 em 1080p é codificação por
+         software pesada, e em PC fraco o renderizador do
+         Chromium/Brave cai no meio da transmissão
+         (STATUS_ILLEGAL_INSTRUCTION). VP9 segue como reserva
+         quando o outro lado não aceita H.264. */
+      /* caminho seguro pós-crash: VP9 primeiro, longe do
+         codificador H.264 por hardware suspeito do crash */
+      if (safeEncodeRef.current) {
+        if (m.includes('vp9')) return 0
+        if (m.includes('vp8')) return 1
+        if (m.includes('h264')) return 2
+        if (m.includes('av1')) return 3
+        return 4
+      }
+      if (m.includes('h264')) return 0
+      if (m.includes('vp9')) return 1
       if (m.includes('vp8')) return 2
       if (m.includes('av1')) return 3
       return 4
@@ -699,8 +873,26 @@ current.controllerId !== myId.current
       let failed = false
       for (const peerId of peerIds) {
         try {
+        const existed = connsRef.current.has(peerId)
         const conn = ensureConnection(peerId)
         const pc = conn.pc
+        /* conexão reaproveitada de uma sessão anterior da mesma pessoa
+           (atualizou a página e voltou) pode estar morta por dentro:
+           reinicia o ICE para a nova instância receber mídia sem o
+           transmissor precisar parar e começar de novo */
+        if (
+          existed &&
+          (pc.connectionState === 'disconnected' ||
+            pc.connectionState === 'failed' ||
+            pc.iceConnectionState === 'disconnected' ||
+            pc.iceConnectionState === 'failed')
+        ) {
+          try {
+            pc.restartIce()
+          } catch {
+            /* a negociação abaixo tenta igual */
+          }
+        }
         for (const kind of ['video', 'audio'] as const) {
           const track = stream.getTracks().find((t) => t.kind === kind) ?? null
           const sender = pc.getSenders().find((s) => s.track?.kind === kind)
@@ -733,10 +925,10 @@ current.controllerId !== myId.current
   )
 
   const handleSignal = useCallback(
-    async (rawSignal: unknown) => {
+    async (rawSignal: unknown, isRetry = false) => {
       const signal = validateSignal(rawSignal)
       if (!signal || signal.from === myId.current) return
-      if (!signalLimiterRef.current.allow(signal.from)) return
+      if (!isRetry && !signalLimiterRef.current.allow(signal.from)) return
       /* identidade: com o registro de chaves ativo, evento sem
          assinatura válida da chave vinculada ao UUID do remetente
          é descartado. Falsificar o campo from não basta. */
@@ -751,16 +943,38 @@ current.controllerId !== myId.current
           void fetchPeerKeysRef.current?.()
           return
         }
-        if (!replayGuardRef.current.accept(signal.from, signal.ts, signal.nonce)) {
-          screenLog('signal-replay', { peer: shortId(signal.from) })
-          return
-        }
         const valid = await verifySignalSignature(
           signal as unknown as Record<string, unknown>,
           key,
         )
         if (!valid) {
+          /* Quem atualiza a página ou reabre o app volta com a mesma
+             conta, mas um par de chaves novo registrado no banco. A
+             chave em cache aqui é a da sessão anterior, então todo
+             sinal da pessoa (hello, resposta, ICE) falhava e ela
+             nunca recebia a transmissão que já estava no ar. Busca a
+             chave atual vinculada ao UUID no banco e reprocessa o
+             sinal uma vez; continua exigindo assinatura válida da
+             chave registrada, sem rebaixar a proteção. */
+          const lastRefetch = badSigRefetchRef.current.get(signal.from) ?? 0
+          if (!isRetry && Date.now() - lastRefetch > 3000) {
+            badSigRefetchRef.current.set(signal.from, Date.now())
+            await fetchPeerKeysRef.current?.()
+            const fresh = peerKeysRef.current.get(signal.from)
+            if (fresh && (fresh.x !== key.x || fresh.y !== key.y)) {
+              screenLog('signal-key-rotated', { peer: shortId(signal.from) })
+              await handleSignalRef.current?.(rawSignal, true)
+              return
+            }
+          }
           screenLog('signal-bad-signature', { peer: shortId(signal.from) })
+          return
+        }
+        /* anti-replay depois da assinatura: sinal com chave rotacionada
+           reprocessado não pode ser descartado pelo nonce já visto, e
+           replay de sinal capturado continua barrado pelo nonce */
+        if (!replayGuardRef.current.accept(signal.from, signal.ts, signal.nonce)) {
+          screenLog('signal-replay', { peer: shortId(signal.from) })
           return
         }
       }
@@ -780,7 +994,7 @@ current.controllerId !== myId.current
         if (streamingRef.current?.controllerId === myId.current) {
           sendStreaming(streamingRef.current)
         }
-        if (queueRef.current.items.length > 0) {
+        if (queueRef.current.items.length > 0 || queueRef.current.skipVotes.length > 0) {
           sendQueue(queueRef.current.items, queueRef.current.skipVotes)
         }
         if (localLiveRef.current) await attachLocalTracks(signal.from)
@@ -791,6 +1005,12 @@ current.controllerId !== myId.current
           if (streamingRef.current?.controllerId === signal.from) {
             streamingRef.current = null
             setStreaming(null)
+            /* vídeo saiu (tirado na hora ou por votação sem próximo):
+               votos não valem para o próximo vídeo em nenhuma tela */
+            if (queueRef.current.skipVotes.length > 0) {
+              queueRef.current = { ...queueRef.current, skipVotes: [] }
+              setSkipVotes([])
+            }
           }
           return
         }
@@ -817,6 +1037,23 @@ current.controllerId !== myId.current
           return
         streamingRef.current = state
         setStreaming(state)
+        /* trocou o vídeo (avanço da fila por votação ou fim do atual):
+           zera os votos e tira da fila o item que acabou de entrar,
+           mesmo se o sinal da fila se perder ou chegar fora de ordem */
+        if (previous && previous.videoId !== signal.videoId) {
+          const items =
+            queueRef.current.items[0]?.videoId === signal.videoId
+              ? queueRef.current.items.slice(1)
+              : queueRef.current.items
+          if (
+            items !== queueRef.current.items ||
+            queueRef.current.skipVotes.length > 0
+          ) {
+            queueRef.current = { ...queueRef.current, items, skipVotes: [] }
+            setQueue(items)
+            setSkipVotes([])
+          }
+        }
         return
       }
       if (signal.type === 'kick') {
@@ -957,8 +1194,15 @@ current.controllerId !== myId.current
       upsertPeer,
     ],
   )
+  handleSignalRef.current = handleSignal
 
   const stopShare = useCallback(async () => {
+    try {
+      window.sessionStorage.removeItem('screen:transmitting')
+      window.localStorage.removeItem('screen:game-transmitting')
+    } catch {
+      /* ignore */
+    }
     const stream = localStreamRef.current
     localStreamRef.current = null
     localLiveRef.current = false
@@ -987,14 +1231,22 @@ current.controllerId !== myId.current
       )
       return
     }
-    const q = qualityById(qualityRef.current)
+    const q = captureCap()
+    try {
+      window.sessionStorage.setItem('screen:transmitting', '1')
+      if (gameModeRef.current) {
+        window.localStorage.setItem('screen:game-transmitting', '1')
+      }
+    } catch {
+      /* sem marcador, sem detecção de crash */
+    }
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
-          width: { ideal: q.width },
-          height: { ideal: q.height },
-          frameRate: { ideal: gameModeRef.current ? 60 : 30, max: 60 },
+          width: { ideal: q.width, max: q.width },
+          height: { ideal: q.height, max: q.height },
+          frameRate: { ideal: gameModeRef.current ? 60 : 30, max: gameModeRef.current ? 60 : 30 },
         },
         audio: {
           echoCancellation: false,
@@ -1009,6 +1261,12 @@ current.controllerId !== myId.current
         selfBrowserSurface: 'exclude',
       } as DisplayMediaStreamOptions)
     } catch (err) {
+      try {
+        window.sessionStorage.removeItem('screen:transmitting')
+        window.localStorage.removeItem('screen:game-transmitting')
+      } catch {
+        /* ignore */
+      }
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         setNotice(
           L('Compartilhamento cancelado ou negado. Nada foi transmitido. Para tentar de novo, aperte Transmitir e escolha uma aba, janela ou a tela inteira.', 'Sharing cancelled or denied. Nothing was streamed.'),
@@ -1048,26 +1306,27 @@ current.controllerId !== myId.current
       startingShareRef.current = false
       setStartingShare(false)
     }
-  }, [attachLocalTracks, sendStreamState, stopShare, trackPresence])
+  }, [attachLocalTracks, captureCap, sendStreamState, stopShare, trackPresence])
 
   const setQuality = useCallback(
     async (id: QualityId) => {
       qualityRef.current = id
+      qualityTouchedRef.current = true
       setQualityState(id)
-      const q = qualityById(id)
+      const q = captureCap()
       const track = localStreamRef.current?.getVideoTracks()[0]
       if (track) {
         await track
           .applyConstraints({
-            width: { ideal: q.width },
-            height: { ideal: q.height },
-            frameRate: { ideal: gameModeRef.current ? 60 : 30, max: 60 },
+            width: { ideal: q.width, max: q.width },
+            height: { ideal: q.height, max: q.height },
+            frameRate: { ideal: gameModeRef.current ? 60 : 30, max: gameModeRef.current ? 60 : 30 },
           })
           .catch(() => undefined)
       }
       await applySenderParams()
     },
-    [applySenderParams],
+    [applySenderParams, captureCap],
   )
 
   useEffect(() => {
@@ -1101,6 +1360,27 @@ current.controllerId !== myId.current
           closePeer(knownId)
           if (nickLeft) { setNotice(L(`${nickLeft} saiu da sala.`, `${nickLeft} left the room.`)); setEvents((e) => [L(`${nickLeft} saiu`, `${nickLeft} left`), ...e].slice(0, 6)) }
         }
+      }
+      /* ressincronização: pessoa marcada AO VIVO na presença mas sem
+         mídia chegando aqui (oferta perdida, volta de página
+         atualizada) reanuncia a presença; quem transmite responde
+         religando as trilhas e o estado do YouTube/fila, sem
+         precisar parar e começar de novo */
+      for (const peer of peersRef.current.values()) {
+        if (!peer.live || remoteStreamsRef.current[peer.id]) continue
+        const peerConn = connsRef.current.get(peer.id)
+        if (peerConn?.pc.connectionState === 'connected') continue
+        const last = lastResyncRef.current.get(peer.id) ?? 0
+        if (Date.now() - last < 10_000) continue
+        lastResyncRef.current.set(peer.id, Date.now())
+        screenLog('resync-hello', { peer: shortId(peer.id) })
+        sendSignal({
+          type: 'hello',
+          from: myId.current,
+          nick,
+          live: localLiveRef.current,
+          profile: profileRef.current,
+        })
       }
       const livePeer = [...peersRef.current.values()].find((p) => p.live)
       const conn = livePeer
@@ -1171,14 +1451,24 @@ current.controllerId !== myId.current
         /* qualidade adaptativa: perda alta reduz a taxa enviada em
            degraus, sem mexer na resolução escolhida; rede limpa
            devolve o teto aos poucos */
-        if (packetsLost !== null && packets && packets > 100) {
+        /* degrau no máximo a cada 6s: mudar a taxa a cada leitura
+           reconfigura o codificador sem parar */
+        if (
+          !gameModeRef.current &&
+          packetsLost !== null &&
+          packets &&
+          packets > 100 &&
+          Date.now() - lastAdaptiveRef.current >= 6000
+        ) {
           const lossRatio = packetsLost / packets
           if (lossRatio > 0.08 && bitrateFactorRef.current > 0.35) {
             bitrateFactorRef.current = Math.max(0.35, bitrateFactorRef.current * 0.7)
+            lastAdaptiveRef.current = Date.now()
             screenLog('bitrate-down', { factor: bitrateFactorRef.current, relay })
             void applySenderParams()
           } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
             bitrateFactorRef.current = Math.min(1, bitrateFactorRef.current * 1.25)
+            lastAdaptiveRef.current = Date.now()
             void applySenderParams()
           }
         }
@@ -1187,7 +1477,7 @@ current.controllerId !== myId.current
       }
     }, 2000)
     return () => window.clearInterval(timer)
-  }, [phase, applySenderParams, closePeer, scheduleRestart])
+  }, [phase, applySenderParams, closePeer, scheduleRestart, nick, sendSignal])
 
   /* entrada na sala */
   useEffect(() => {
@@ -1301,7 +1591,7 @@ current.controllerId !== myId.current
       /* identidade assinada é obrigatória: sem registro de chave a
          sala não abre, em vez de cair para sinalização sem assinatura.
          A migration precisa estar aplicada antes do deploy. */
-      const fetchPeerKeys = async (): Promise<void> => {
+      const fetchPeerKeys = async (attempt = 0): Promise<void> => {
         if (keysFetchRef.current) return keysFetchRef.current
         keysFetchRef.current = (async () => {
           const { data: keys } = await supabase.rpc('room_peer_keys', {
@@ -1314,10 +1604,19 @@ current.controllerId !== myId.current
           }
           const queued = pendingSignalsRef.current.splice(0)
           for (const item of queued) {
-            if (Date.now() - item.at < 30_000) void handleSignal(item.raw)
+            if (Date.now() - item.at < 30_000) await handleSignal(item.raw)
           }
         })().finally(() => {
           keysFetchRef.current = null
+          /* sinal reenfileirado porque a chave ainda não estava no
+             banco na primeira busca não pode ficar preso esperando
+             um próximo evento: busca de novo algumas vezes */
+          const stillPending = pendingSignalsRef.current.some(
+            (item) => Date.now() - item.at < 30_000,
+          )
+          if (stillPending && attempt < 3 && !cancelled) {
+            window.setTimeout(() => void fetchPeerKeys(attempt + 1), 1000)
+          }
         })
         return keysFetchRef.current
       }
@@ -1396,7 +1695,10 @@ current.controllerId !== myId.current
             profile: sanitizeDiscordProfile(other.profile),
           })
           if (isNew) {
-            if (keysEnforcedRef.current && !peerKeysRef.current.has(other.peerId)) {
+            /* busca sempre, mesmo já tendo chave em cache: quem voltou
+               com a mesma conta registrou chave nova, e a antiga em
+               cache faria todo sinal dela ser descartado */
+            if (keysEnforcedRef.current) {
               void fetchPeerKeysRef.current?.()
             }
             sendSignal({
@@ -1504,7 +1806,7 @@ current.controllerId !== myId.current
         if (streamingRef.current?.controllerId === myId.current) {
           sendStreaming(streamingRef.current)
         }
-        if (queueRef.current.items.length > 0) {
+        if (queueRef.current.items.length > 0 || queueRef.current.skipVotes.length > 0) {
           sendQueue(queueRef.current.items, queueRef.current.skipVotes)
         }
       }, 8000)
@@ -1635,6 +1937,7 @@ current.controllerId !== myId.current
     addToQueue,
     removeFromQueue,
     voteSkip,
+    removeCurrentVideo,
     advanceQueue,
     kick,
     kicked,

@@ -221,8 +221,8 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
                     <strong>{discordProfile.displayName}</strong>
                     <span className="hud">
                       {discordProfile.username
-                        ? `@${discordProfile.username} · Discord conectado`
-                        : 'Discord conectado'}
+                        ? `@${discordProfile.username} · ${L('Discord conectado', 'Discord connected')}`
+                        : L('Discord conectado', 'Discord connected')}
                     </span>
                   </div>
                   <button
