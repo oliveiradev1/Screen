@@ -468,7 +468,11 @@ current.controllerId !== myId.current
   const applySenderParams = useCallback(async (onlyPeerId?: string) => {
     const q = qualityById(qualityRef.current)
     const viewers = Math.max(1, connsRef.current.size)
-    const perViewer = Math.round((q.maxBitrate * bitrateFactorRef.current) / viewers)
+    /* Modo Jogo usa teto menor que o preset: 8 Mb/s em 1080p60 satura
+       upload doméstico e o jogo de quem transmite sente (bufferbloat);
+       6 Mb/s mantém fluidez sem brigar com o ping do jogo */
+    const cap = gameModeRef.current ? q.maxBitrate * 0.75 : q.maxBitrate
+    const perViewer = Math.round((cap * bitrateFactorRef.current) / viewers)
     const targets = onlyPeerId
       ? [connsRef.current.get(onlyPeerId)].filter(Boolean)
       : [...connsRef.current.values()]
@@ -488,10 +492,19 @@ current.controllerId !== myId.current
                resolução no meio da transmissão obriga o codificador
                a reiniciar com outro tamanho, outro gatilho de crash
                em placa/driver fraco; a resolução fica a escolhida. */
-            params.encodings[0].scaleResolutionDownBy = 1
+            if (gameModeRef.current) {
+              /* no jogo, sob pressão o codificador pode baixar a
+                 resolução para segurar os quadros; travar a escala
+                 em 1 forçava ele a derrubar fps e travar */
+              delete params.encodings[0].scaleResolutionDownBy
+            } else {
+              params.encodings[0].scaleResolutionDownBy = 1
+            }
             params.degradationPreference = gameModeRef.current
               ? 'maintain-framerate'
               : 'maintain-resolution'
+            params.encodings[0].networkPriority = 'high'
+            params.encodings[0].priority = 'high'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }

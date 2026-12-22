@@ -91,7 +91,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
     } catch {
       saved = 0
     }
-    return saved >= 220 && saved <= 520 ? saved : 320
+    return saved >= 220 && saved <= 520 ? saved : 300
   })
   const [railCollapsed, setRailCollapsed] = useState(false)
   const [playbackBlocked, setPlaybackBlocked] = useState(false)
