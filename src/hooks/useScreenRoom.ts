@@ -12,7 +12,12 @@ import {
   type PeerIdentity,
 } from '../lib/identity'
 import { screenLog, shortId } from '../lib/log'
-import { FrozenDetector, PresenceGrace, SAFE_CAPTURE } from '../lib/stability'
+import {
+  FrozenDetector,
+  PresenceGrace,
+  SAFE_CAPTURE,
+  gameCaptureCap,
+} from '../lib/stability'
 import {
   SignalRateLimiter,
   validateSignal,
@@ -137,6 +142,9 @@ export function useScreenRoom(
   const startingShareRef = useRef(false)
   /* caminho seguro pós-crash: VP9 + teto 720p (ver stability.ts) */
   const safeEncodeRef = useRef(false)
+  /* crash anterior especificamente no Modo Jogo: próxima tentativa
+     do Jogo cai para 480p60 (ver stability.ts) */
+  const gameCrashedRef = useRef(false)
   const qualityTouchedRef = useRef(false)
   const phaseRef = useRef<Phase>('joining')
   const profileRef = useRef<DiscordProfile | null>(sanitizeDiscordProfile(discordProfile))
@@ -468,6 +476,16 @@ current.controllerId !== myId.current
       if (window.localStorage.getItem('screen:safe-encode') === '1') {
         safeEncodeRef.current = true
       }
+      /* marcador do Jogo fica no localStorage, não no sessionStorage:
+         se a aba caiu e a pessoa abre o link em outra aba, o
+         sessionStorage é novo e o caminho seguro nunca ligava */
+      if (window.localStorage.getItem('screen:game-transmitting') === '1') {
+        window.localStorage.removeItem('screen:game-transmitting')
+        gameCrashedRef.current = true
+        setNotice(
+          L('A transmissão anterior no Modo Jogo caiu junto com a página. A próxima tentativa vai em 480p60, mais estável neste computador.', 'The previous Game mode stream crashed with the page. The next try will use 480p60, more stable on this computer.'),
+        )
+      }
       if (window.sessionStorage.getItem('screen:transmitting') === '1') {
         window.sessionStorage.removeItem('screen:transmitting')
         safeEncodeRef.current = true
@@ -482,6 +500,7 @@ current.controllerId !== myId.current
     const clearMarker = () => {
       try {
         window.sessionStorage.removeItem('screen:transmitting')
+        window.localStorage.removeItem('screen:game-transmitting')
       } catch {
         /* ignore */
       }
@@ -491,16 +510,21 @@ current.controllerId !== myId.current
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /* Teto efetivo de captura: caminho seguro sempre 720p; Modo Jogo
-     com a qualidade padrão (1080p, sem o usuário escolher outra)
-     captura 720p60, que é o ponto de fluidez sem saturar o
-     codificador. Escolher 1440p/4K na mão força maior. */
+  /* Teto efetivo de captura: Modo Texto como sempre (caminho seguro
+     720p, senão a qualidade escolhida). Modo Jogo tem teto próprio
+     em stability.ts: 540p60 padrão, 720p60 no máximo, 480p60 depois
+     de um crash no Jogo. */
   const captureCap = useCallback(() => {
     const q = qualityById(qualityRef.current)
-    if (safeEncodeRef.current) return SAFE_CAPTURE
-    if (gameModeRef.current && !qualityTouchedRef.current && q.height > 720) {
-      return SAFE_CAPTURE
+    if (gameModeRef.current) {
+      return gameCaptureCap({
+        qualityHeight: q.height,
+        qualityTouched: qualityTouchedRef.current,
+        safeEncode: safeEncodeRef.current,
+        gameCrashed: gameCrashedRef.current,
+      })
     }
+    if (safeEncodeRef.current) return SAFE_CAPTURE
     return q
   }, [])
 
@@ -519,15 +543,17 @@ current.controllerId !== myId.current
   const applySenderParams = useCallback(async (onlyPeerId?: string) => {
     const q = qualityById(qualityRef.current)
     const viewers = Math.max(1, connsRef.current.size)
-    /* Modo Jogo usa teto menor que o preset: 8 Mb/s em 1080p60 satura
-       upload doméstico e o jogo de quem transmite sente (bufferbloat);
-       6 Mb/s mantém fluidez sem brigar com o ping do jogo */
+    /* Modo Jogo usa a taxa do teto próprio (540p60 = 2,8 Mb/s): taxa
+       alta satura upload doméstico, o jogo sente no ping e o
+       codificador trabalha mais */
     const capped = captureCap()
-    const cap = Math.min(
-      gameModeRef.current ? q.maxBitrate * 0.75 : q.maxBitrate,
-      capped.maxBitrate,
-    )
-    const perViewer = Math.round((cap * bitrateFactorRef.current) / viewers)
+    const cap = gameModeRef.current
+      ? capped.maxBitrate
+      : Math.min(q.maxBitrate, capped.maxBitrate)
+    /* no Jogo a taxa é fixa: fator adaptativo mudando a taxa no meio
+       reconfigura o codificador, um dos suspeitos do crash */
+    const factor = gameModeRef.current ? 1 : bitrateFactorRef.current
+    const perViewer = Math.round((cap * factor) / viewers)
     const targets = onlyPeerId
       ? [connsRef.current.get(onlyPeerId)].filter(Boolean)
       : [...connsRef.current.values()]
@@ -547,19 +573,21 @@ current.controllerId !== myId.current
                resolução no meio da transmissão obriga o codificador
                a reiniciar com outro tamanho, outro gatilho de crash
                em placa/driver fraco; a resolução fica a escolhida. */
-            if (gameModeRef.current) {
-              /* no jogo, sob pressão o codificador pode baixar a
-                 resolução para segurar os quadros; travar a escala
-                 em 1 forçava ele a derrubar fps e travar */
-              delete params.encodings[0].scaleResolutionDownBy
-            } else {
-              params.encodings[0].scaleResolutionDownBy = 1
-            }
-            params.degradationPreference = gameModeRef.current
-              ? 'maintain-framerate'
-              : 'maintain-resolution'
-            params.encodings[0].networkPriority = 'high'
-            params.encodings[0].priority = 'high'
+            /* resolução fixa nos dois modos: no Jogo, o
+               maintain-framerate com escala livre fazia o navegador
+               redimensionar a imagem no meio da transmissão para
+               segurar os quadros, e cada redimensionamento
+               reconfigura o codificador — suspeito direto do crash
+               que só acontecia no Jogo. Sob pressão ele derruba
+               quadros, não o tamanho. */
+            params.encodings[0].scaleResolutionDownBy = 1
+            params.degradationPreference = 'maintain-resolution'
+            params.encodings[0].networkPriority = gameModeRef.current
+              ? 'medium'
+              : 'high'
+            params.encodings[0].priority = gameModeRef.current
+              ? 'medium'
+              : 'high'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }
@@ -608,6 +636,18 @@ current.controllerId !== myId.current
     if (!caps) return
     const rank = (mime: string) => {
       const m = mime.toLowerCase()
+      /* Modo Jogo: VP8 primeiro. É codificação por software leve e
+         madura, longe do H.264 por hardware/driver e do VP9 pesado
+         em 60fps — os dois caminhos que já derrubaram a página
+         dele telando movimento. O Modo Texto segue no ranking de
+         baixo, intocado. */
+      if (gameModeRef.current) {
+        if (m.includes('vp8')) return 0
+        if (m.includes('vp9')) return 1
+        if (m.includes('h264')) return 2
+        if (m.includes('av1')) return 3
+        return 4
+      }
       /* H.264 primeiro nos dois modos: a placa de vídeo codifica e
          o processador fica livre. VP9 em 1080p é codificação por
          software pesada, e em PC fraco o renderizador do
@@ -1159,6 +1199,7 @@ current.controllerId !== myId.current
   const stopShare = useCallback(async () => {
     try {
       window.sessionStorage.removeItem('screen:transmitting')
+      window.localStorage.removeItem('screen:game-transmitting')
     } catch {
       /* ignore */
     }
@@ -1193,6 +1234,9 @@ current.controllerId !== myId.current
     const q = captureCap()
     try {
       window.sessionStorage.setItem('screen:transmitting', '1')
+      if (gameModeRef.current) {
+        window.localStorage.setItem('screen:game-transmitting', '1')
+      }
     } catch {
       /* sem marcador, sem detecção de crash */
     }
@@ -1219,6 +1263,7 @@ current.controllerId !== myId.current
     } catch (err) {
       try {
         window.sessionStorage.removeItem('screen:transmitting')
+        window.localStorage.removeItem('screen:game-transmitting')
       } catch {
         /* ignore */
       }
@@ -1409,6 +1454,7 @@ current.controllerId !== myId.current
         /* degrau no máximo a cada 6s: mudar a taxa a cada leitura
            reconfigura o codificador sem parar */
         if (
+          !gameModeRef.current &&
           packetsLost !== null &&
           packets &&
           packets > 100 &&

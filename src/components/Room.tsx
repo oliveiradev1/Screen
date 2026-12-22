@@ -822,7 +822,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
             </div>
             <p className="hint">
               {room.gameMode
-                ? L('Modo Jogo: prioriza os quadros e usa a placa de vídeo.', 'Game mode: prioritizes frames and uses the graphics card.')
+                ? L('Modo Jogo: movimento em 60 quadros, até 720p para não derrubar a página.', 'Game mode: motion at 60 frames, up to 720p so the page does not crash.')
                 : L('Modo Texto: prioriza a nitidez para código e documentos.', 'Text mode: prioritizes sharpness for code and documents.')}
             </p>
             <div className="quality-grid" role="group" aria-label={L('Qualidade máxima', 'Maximum quality')}>
