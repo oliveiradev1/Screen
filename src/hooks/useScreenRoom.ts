@@ -12,7 +12,7 @@ import {
   type PeerIdentity,
 } from '../lib/identity'
 import { screenLog, shortId } from '../lib/log'
-import { FrozenDetector, PresenceGrace } from '../lib/stability'
+import { FrozenDetector, PresenceGrace, SAFE_CAPTURE } from '../lib/stability'
 import {
   SignalRateLimiter,
   validateSignal,
@@ -135,6 +135,9 @@ export function useScreenRoom(
   const iceServersRef = useRef<RTCIceServer[]>(stunServers())
   const statsPrevRef = useRef<{ bytes: number; at: number } | null>(null)
   const startingShareRef = useRef(false)
+  /* caminho seguro pós-crash: VP9 + teto 720p (ver stability.ts) */
+  const safeEncodeRef = useRef(false)
+  const qualityTouchedRef = useRef(false)
   const phaseRef = useRef<Phase>('joining')
   const profileRef = useRef<DiscordProfile | null>(sanitizeDiscordProfile(discordProfile))
   const signalLimiterRef = useRef(new SignalRateLimiter())
@@ -453,6 +456,54 @@ current.controllerId !== myId.current
     }
   }, [discordProfile, sendStreamState, trackPresence])
 
+  /* Detecção de crash: ao transmitir, um marcador fica no
+     sessionStorage. Parar normalmente ou recarregar a página limpa
+     o marcador (beforeunload); se a página voltar com o marcador
+     presente, a transmissão anterior morreu com o renderizador
+     (STATUS_ILLEGAL_INSTRUCTION, suspeito: codificador H.264 por
+     hardware/driver). Aí o caminho seguro liga sozinho e fica
+     guardado para as próximas visitas neste navegador. */
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem('screen:safe-encode') === '1') {
+        safeEncodeRef.current = true
+      }
+      if (window.sessionStorage.getItem('screen:transmitting') === '1') {
+        window.sessionStorage.removeItem('screen:transmitting')
+        safeEncodeRef.current = true
+        window.localStorage.setItem('screen:safe-encode', '1')
+        setNotice(
+          L('A transmissão anterior caiu junto com a página. Liguei o caminho seguro: VP9 em até 720p, mais estável neste computador.', 'The previous stream crashed with the page. Safe path on: VP9 up to 720p, more stable on this computer.'),
+        )
+      }
+    } catch {
+      /* armazenamento indisponível: segue no caminho normal */
+    }
+    const clearMarker = () => {
+      try {
+        window.sessionStorage.removeItem('screen:transmitting')
+      } catch {
+        /* ignore */
+      }
+    }
+    window.addEventListener('beforeunload', clearMarker)
+    return () => window.removeEventListener('beforeunload', clearMarker)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /* Teto efetivo de captura: caminho seguro sempre 720p; Modo Jogo
+     com a qualidade padrão (1080p, sem o usuário escolher outra)
+     captura 720p60, que é o ponto de fluidez sem saturar o
+     codificador. Escolher 1440p/4K na mão força maior. */
+  const captureCap = useCallback(() => {
+    const q = qualityById(qualityRef.current)
+    if (safeEncodeRef.current) return SAFE_CAPTURE
+    if (gameModeRef.current && !qualityTouchedRef.current && q.height > 720) {
+      return SAFE_CAPTURE
+    }
+    return q
+  }, [])
+
   const refreshConnection = useCallback(() => {
     const states = [...connsRef.current.values()].map((c) => c.pc.connectionState)
     if (states.length === 0) setConnection('idle')
@@ -471,7 +522,11 @@ current.controllerId !== myId.current
     /* Modo Jogo usa teto menor que o preset: 8 Mb/s em 1080p60 satura
        upload doméstico e o jogo de quem transmite sente (bufferbloat);
        6 Mb/s mantém fluidez sem brigar com o ping do jogo */
-    const cap = gameModeRef.current ? q.maxBitrate * 0.75 : q.maxBitrate
+    const capped = captureCap()
+    const cap = Math.min(
+      gameModeRef.current ? q.maxBitrate * 0.75 : q.maxBitrate,
+      capped.maxBitrate,
+    )
     const perViewer = Math.round((cap * bitrateFactorRef.current) / viewers)
     const targets = onlyPeerId
       ? [connsRef.current.get(onlyPeerId)].filter(Boolean)
@@ -522,7 +577,7 @@ current.controllerId !== myId.current
         }
       }
     }
-  }, [])
+  }, [captureCap])
 
   const setGameMode = useCallback(
     (on: boolean) => {
@@ -533,15 +588,18 @@ current.controllerId !== myId.current
         track.contentHint = on ? 'motion' : 'detail'
         /* trocar de modo no meio da transmissão também troca o teto
            de quadros da captura, não só o do codificador */
+        const capNow = captureCap()
         void track
           .applyConstraints({
+            width: { ideal: capNow.width, max: capNow.width },
+            height: { ideal: capNow.height, max: capNow.height },
             frameRate: { ideal: on ? 60 : 30, max: on ? 60 : 30 },
           })
           .catch(() => undefined)
       }
       void applySenderParams()
     },
-    [applySenderParams],
+    [applySenderParams, captureCap],
   )
 
   const preferCodecs = useCallback((pc: RTCPeerConnection) => {
@@ -556,6 +614,15 @@ current.controllerId !== myId.current
          Chromium/Brave cai no meio da transmissão
          (STATUS_ILLEGAL_INSTRUCTION). VP9 segue como reserva
          quando o outro lado não aceita H.264. */
+      /* caminho seguro pós-crash: VP9 primeiro, longe do
+         codificador H.264 por hardware suspeito do crash */
+      if (safeEncodeRef.current) {
+        if (m.includes('vp9')) return 0
+        if (m.includes('vp8')) return 1
+        if (m.includes('h264')) return 2
+        if (m.includes('av1')) return 3
+        return 4
+      }
       if (m.includes('h264')) return 0
       if (m.includes('vp9')) return 1
       if (m.includes('vp8')) return 2
@@ -1090,6 +1157,11 @@ current.controllerId !== myId.current
   handleSignalRef.current = handleSignal
 
   const stopShare = useCallback(async () => {
+    try {
+      window.sessionStorage.removeItem('screen:transmitting')
+    } catch {
+      /* ignore */
+    }
     const stream = localStreamRef.current
     localStreamRef.current = null
     localLiveRef.current = false
@@ -1118,13 +1190,18 @@ current.controllerId !== myId.current
       )
       return
     }
-    const q = qualityById(qualityRef.current)
+    const q = captureCap()
+    try {
+      window.sessionStorage.setItem('screen:transmitting', '1')
+    } catch {
+      /* sem marcador, sem detecção de crash */
+    }
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
-          width: { ideal: q.width },
-          height: { ideal: q.height },
+          width: { ideal: q.width, max: q.width },
+          height: { ideal: q.height, max: q.height },
           frameRate: { ideal: gameModeRef.current ? 60 : 30, max: gameModeRef.current ? 60 : 30 },
         },
         audio: {
@@ -1140,6 +1217,11 @@ current.controllerId !== myId.current
         selfBrowserSurface: 'exclude',
       } as DisplayMediaStreamOptions)
     } catch (err) {
+      try {
+        window.sessionStorage.removeItem('screen:transmitting')
+      } catch {
+        /* ignore */
+      }
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         setNotice(
           L('Compartilhamento cancelado ou negado. Nada foi transmitido. Para tentar de novo, aperte Transmitir e escolha uma aba, janela ou a tela inteira.', 'Sharing cancelled or denied. Nothing was streamed.'),
@@ -1179,26 +1261,27 @@ current.controllerId !== myId.current
       startingShareRef.current = false
       setStartingShare(false)
     }
-  }, [attachLocalTracks, sendStreamState, stopShare, trackPresence])
+  }, [attachLocalTracks, captureCap, sendStreamState, stopShare, trackPresence])
 
   const setQuality = useCallback(
     async (id: QualityId) => {
       qualityRef.current = id
+      qualityTouchedRef.current = true
       setQualityState(id)
-      const q = qualityById(id)
+      const q = captureCap()
       const track = localStreamRef.current?.getVideoTracks()[0]
       if (track) {
         await track
           .applyConstraints({
-            width: { ideal: q.width },
-            height: { ideal: q.height },
+            width: { ideal: q.width, max: q.width },
+            height: { ideal: q.height, max: q.height },
             frameRate: { ideal: gameModeRef.current ? 60 : 30, max: gameModeRef.current ? 60 : 30 },
           })
           .catch(() => undefined)
       }
       await applySenderParams()
     },
-    [applySenderParams],
+    [applySenderParams, captureCap],
   )
 
   useEffect(() => {

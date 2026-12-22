@@ -106,3 +106,9 @@ export function skipVotesNeeded(totalPeople: number): number {
   return Math.floor(others / 2) + 1
 }
 
+/* Caminho seguro depois de um crash do renderizador durante a
+   transmissão (STATUS_ILLEGAL_INSTRUCTION): o suspeito é o
+   codificador H.264 por hardware/driver. A próxima tentativa usa
+   VP9 (software) com teto de 720p, que alivia placa e processador.
+   Qualidade cai, estabilidade sobe. */
+export const SAFE_CAPTURE = { width: 1280, height: 720, maxBitrate: 4_000_000 }
