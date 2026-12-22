@@ -250,7 +250,7 @@ export function useScreenRoom(
             updatedAt: Date.now(),
             control: 'owner',
             lastReporterId: myId.current,
-            rev: Date.now(),
+            rev: Math.max(Date.now(), (streamingRef.current?.rev ?? 0) + 1),
           }
         : null
       streamingRef.current = state
@@ -274,7 +274,7 @@ current.controllerId !== myId.current
         position,
         updatedAt: Date.now(),
         lastReporterId: myId.current,
-        rev: Date.now(),
+        rev: Math.max(Date.now(), current.rev + 1),
       }
       streamingRef.current = state
       setStreaming(state)
@@ -288,7 +288,11 @@ current.controllerId !== myId.current
       items: { id: string; videoId: string; nick: string }[],
       votes: string[],
     ) => {
-      const rev = Date.now()
+      /* revisão monotônica a partir da última vista, não só o relógio
+         local: se o aparelho de quem votou está adiantado, a limpeza
+         da fila/votos de quem controla chegaria com revisão menor e
+         seria descartada naquela tela */
+      const rev = Math.max(Date.now(), queueRef.current.rev + 1)
       queueRef.current = { items, skipVotes: votes, rev }
       setQueue(items)
       setSkipVotes(votes)
@@ -881,6 +885,12 @@ current.controllerId !== myId.current
           if (streamingRef.current?.controllerId === signal.from) {
             streamingRef.current = null
             setStreaming(null)
+            /* vídeo saiu (tirado na hora ou por votação sem próximo):
+               votos não valem para o próximo vídeo em nenhuma tela */
+            if (queueRef.current.skipVotes.length > 0) {
+              queueRef.current = { ...queueRef.current, skipVotes: [] }
+              setSkipVotes([])
+            }
           }
           return
         }
@@ -907,6 +917,23 @@ current.controllerId !== myId.current
           return
         streamingRef.current = state
         setStreaming(state)
+        /* trocou o vídeo (avanço da fila por votação ou fim do atual):
+           zera os votos e tira da fila o item que acabou de entrar,
+           mesmo se o sinal da fila se perder ou chegar fora de ordem */
+        if (previous && previous.videoId !== signal.videoId) {
+          const items =
+            queueRef.current.items[0]?.videoId === signal.videoId
+              ? queueRef.current.items.slice(1)
+              : queueRef.current.items
+          if (
+            items !== queueRef.current.items ||
+            queueRef.current.skipVotes.length > 0
+          ) {
+            queueRef.current = { ...queueRef.current, items, skipVotes: [] }
+            setQueue(items)
+            setSkipVotes([])
+          }
+        }
         return
       }
       if (signal.type === 'kick') {
