@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PresenceGrace, FrozenDetector, skipVotesNeeded, gameCaptureCap } from '../.test-build/stability.js'
+import { PresenceGrace, FrozenDetector, skipVotesNeeded } from '../.test-build/stability.js'
 
 test('presença: oscilação curta não remove, ausência longa remove', () => {
   const g = new PresenceGrace(12000, 60000)
@@ -60,13 +60,4 @@ test('votos para tirar vídeo: maioria de quem não colocou', () => {
   assert.equal(skipVotesNeeded(2), 1)
   assert.equal(skipVotesNeeded(3), 2)
   assert.equal(skipVotesNeeded(4), 2)
-})
-
-test('Modo Jogo: 540p60 padrão, teto 720p, 480p depois de crash', () => {
-  const base = { qualityHeight: 1080, qualityTouched: false, safeEncode: false, gameCrashed: false }
-  assert.equal(gameCaptureCap(base).height, 540)
-  assert.equal(gameCaptureCap({ ...base, qualityHeight: 720, qualityTouched: true }).height, 720)
-  assert.equal(gameCaptureCap({ ...base, qualityHeight: 2160, qualityTouched: true }).height, 720)
-  assert.equal(gameCaptureCap({ ...base, safeEncode: true }).height, 540)
-  assert.equal(gameCaptureCap({ ...base, gameCrashed: true }).height, 480)
 })
