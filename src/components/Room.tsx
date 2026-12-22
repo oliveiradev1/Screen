@@ -19,6 +19,7 @@ import { useScreenRoom, type PeerInfo } from '../hooks/useScreenRoom'
 import type { DiscordProfile } from '../lib/discord'
 import { QUALITIES, formatBitrate } from '../lib/screen'
 import { parseYouTubeId } from '../lib/youtube'
+import { skipVotesNeeded } from '../lib/stability'
 import { StreamingPlayer } from './StreamingPlayer'
 import { ProfileCard } from './ProfileCard'
 
@@ -168,7 +169,8 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
   const iControlStreaming = streaming?.controllerId === room.myId
 
   const totalPeople = room.peers.length + 1
-  const skipNeeded = Math.floor(totalPeople / 2) + 1
+  /* maioria de quem não colocou o vídeo: com 2 pessoas, o voto do outro já tira */
+  const skipNeeded = skipVotesNeeded(totalPeople)
   useEffect(() => {
     if (
       streaming &&

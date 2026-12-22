@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PresenceGrace, FrozenDetector } from '../.test-build/stability.js'
+import { PresenceGrace, FrozenDetector, skipVotesNeeded } from '../.test-build/stability.js'
 
 test('presença: oscilação curta não remove, ausência longa remove', () => {
   const g = new PresenceGrace(12000, 60000)
@@ -53,4 +53,11 @@ test('ausência temporária de estatísticas não congela', () => {
   assert.equal(f.observe(10, 100, true), false)
   assert.equal(f.observe(null, null, true), false)
   assert.equal(f.observe(10, 100, true), false)
+})
+
+test('votos para tirar vídeo: maioria de quem não colocou', () => {
+  assert.equal(skipVotesNeeded(1), 1)
+  assert.equal(skipVotesNeeded(2), 1)
+  assert.equal(skipVotesNeeded(3), 2)
+  assert.equal(skipVotesNeeded(4), 2)
 })

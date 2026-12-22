@@ -97,3 +97,12 @@ export class FrozenDetector {
     return false
   }
 }
+
+/* Votos para tirar o vídeo: maioria de quem NÃO colocou o vídeo.
+   Quem colocou já tira instantaneamente pelo próprio botão, então
+   não entra na conta: 2 pessoas = 1 voto, 3 = 2, 4 = 2. */
+export function skipVotesNeeded(totalPeople: number): number {
+  const others = Math.max(1, totalPeople - 1)
+  return Math.floor(others / 2) + 1
+}
+
