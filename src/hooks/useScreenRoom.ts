@@ -12,14 +12,7 @@ import {
   type PeerIdentity,
 } from '../lib/identity'
 import { screenLog, shortId } from '../lib/log'
-import {
-  FrozenDetector,
-  PresenceGrace,
-  SAFE_CAPTURE,
-  codecRank,
-  gameCaptureCap,
-  senderDegradation,
-} from '../lib/stability'
+import { FrozenDetector, PresenceGrace } from '../lib/stability'
 import {
   SignalRateLimiter,
   validateSignal,
@@ -142,12 +135,6 @@ export function useScreenRoom(
   const iceServersRef = useRef<RTCIceServer[]>(stunServers())
   const statsPrevRef = useRef<{ bytes: number; at: number } | null>(null)
   const startingShareRef = useRef(false)
-  /* caminho seguro pós-crash: VP9 + teto 720p (ver stability.ts) */
-  const safeEncodeRef = useRef(false)
-  /* crash anterior especificamente no Modo Jogo: próxima tentativa
-     do Jogo cai para 540p60 (ver stability.ts) */
-  const gameCrashedRef = useRef(false)
-  const qualityTouchedRef = useRef(false)
   const phaseRef = useRef<Phase>('joining')
   const profileRef = useRef<DiscordProfile | null>(sanitizeDiscordProfile(discordProfile))
   const signalLimiterRef = useRef(new SignalRateLimiter())
@@ -169,14 +156,6 @@ export function useScreenRoom(
   >(null)
   const remoteStreamsRef = useRef<Record<string, MediaStream>>({})
   const lastResyncRef = useRef(new Map<string, number>())
-  /* último conjunto de parâmetros aplicado em cada sender: reaplicar
-     o mesmo valor reconfigura o codificador de vídeo à toa, e
-     reconfiguração repetida é gatilho conhecido de crash do
-     renderizador no Chromium/Brave (STATUS_ILLEGAL_INSTRUCTION) */
-  const senderParamsRef = useRef(new WeakMap<RTCRtpSender, string>())
-  const lastAdaptiveRef = useRef(0)
-  const attachLocalTracksRef = useRef<(() => Promise<void>) | null>(null)
-  const lossPrevRef = useRef<{ lost: number; total: number } | null>(null)
 
   useEffect(() => {
     remoteStreamsRef.current = remoteStreams
@@ -468,66 +447,6 @@ current.controllerId !== myId.current
     }
   }, [discordProfile, sendStreamState, trackPresence])
 
-  /* Detecção de crash: ao transmitir, marcadores ficam no
-     localStorage. Parar normalmente ou fechar/recarregar a página
-     limpa os marcadores (beforeunload); se a página voltar com um
-     marcador presente, a transmissão anterior morreu com o
-     renderizador (STATUS_ILLEGAL_INSTRUCTION). Aí o caminho seguro
-     vale só para esta sessão, na tentativa seguinte, e some sozinho:
-     nada de teto permanente para quem caiu uma vez. */
-  useEffect(() => {
-    try {
-      /* versões anteriores guardavam o caminho seguro para sempre;
-         apaga a chave velha sem ligar o teto */
-      window.localStorage.removeItem('screen:safe-encode')
-      window.localStorage.removeItem('screen:transmitting')
-      if (window.localStorage.getItem('screen:game-transmitting') === '1') {
-        window.localStorage.removeItem('screen:game-transmitting')
-        gameCrashedRef.current = true
-        setNotice(
-          L('A transmissão anterior no Modo Jogo caiu junto com a página. Só a próxima tentativa vai em 540p60, mais estável neste computador; depois a qualidade escolhida volta.', 'The previous Game mode stream crashed with the page. Only the next try will use 540p60, more stable on this computer; then your chosen quality returns.'),
-        )
-      } else if (window.localStorage.getItem('screen:transmitting') === '1') {
-        window.localStorage.removeItem('screen:transmitting')
-        safeEncodeRef.current = true
-        setNotice(
-          L('A transmissão anterior caiu junto com a página. Só a próxima tentativa vai no caminho seguro, VP9 em até 720p; depois a qualidade escolhida volta.', 'The previous stream crashed with the page. Only the next try will use the safe path, VP9 up to 720p; then your chosen quality returns.'),
-        )
-      }
-    } catch {
-      /* armazenamento indisponível: segue no caminho normal */
-    }
-    const clearMarker = () => {
-      try {
-        window.localStorage.removeItem('screen:transmitting')
-        window.localStorage.removeItem('screen:game-transmitting')
-      } catch {
-        /* ignore */
-      }
-    }
-    window.addEventListener('beforeunload', clearMarker)
-    return () => window.removeEventListener('beforeunload', clearMarker)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  /* Teto efetivo de captura: Modo Texto respeita a qualidade
-     escolhida (caminho seguro pós-crash limita a 720p só na
-     tentativa seguinte). Modo Jogo: 720p60 por padrão, 1080p60 ao
-     escolher qualidade maior, 540p60 depois de crash no Jogo. */
-  const captureCap = useCallback(() => {
-    const q = qualityById(qualityRef.current)
-    if (gameModeRef.current) {
-      return gameCaptureCap({
-        qualityHeight: q.height,
-        qualityTouched: qualityTouchedRef.current,
-        safeEncode: safeEncodeRef.current,
-        gameCrashed: gameCrashedRef.current,
-      })
-    }
-    if (safeEncodeRef.current) return SAFE_CAPTURE
-    return q
-  }, [])
-
   const refreshConnection = useCallback(() => {
     const states = [...connsRef.current.values()].map((c) => c.pc.connectionState)
     if (states.length === 0) setConnection('idle')
@@ -543,12 +462,7 @@ current.controllerId !== myId.current
   const applySenderParams = useCallback(async (onlyPeerId?: string) => {
     const q = qualityById(qualityRef.current)
     const viewers = Math.max(1, connsRef.current.size)
-    const capped = captureCap()
-    const cap = gameModeRef.current
-      ? capped.maxBitrate
-      : Math.min(q.maxBitrate, capped.maxBitrate)
-    const factor = bitrateFactorRef.current
-    const perViewer = Math.round((cap * factor) / viewers)
+    const perViewer = Math.round((q.maxBitrate * bitrateFactorRef.current) / viewers)
     const targets = onlyPeerId
       ? [connsRef.current.get(onlyPeerId)].filter(Boolean)
       : [...connsRef.current.values()]
@@ -560,77 +474,56 @@ current.controllerId !== myId.current
           if (!params.encodings?.length) params.encodings = [{}]
           if (sender.track.kind === 'video') {
             params.encodings[0].maxBitrate = perViewer
-            /* Modo Texto é tela parada: teto de 30 fps corta pela
-               metade o trabalho do codificador sem perder nitidez.
-               60 fps só no Modo Jogo, que é movimento. */
-            params.encodings[0].maxFramerate = gameModeRef.current ? 60 : 30
-            /* sob perda, taxa e resolução descem juntas em degraus
-               espaçados; resolução travada com taxa baixa era o
-               quadro grande todo pixelado */
-            const degradation = senderDegradation(
-              factor,
-              gameModeRef.current,
-            )
+            params.encodings[0].maxFramerate = 60
+            /* qualidade automática: rede ruim reduz taxa e resolução
+               em degraus; rede limpa devolve aos poucos */
             params.encodings[0].scaleResolutionDownBy =
-              degradation.scaleResolutionDownBy
-            params.degradationPreference = degradation.degradationPreference
-            params.encodings[0].networkPriority = 'high'
-            params.encodings[0].priority = 'high'
+              bitrateFactorRef.current < 0.5
+                ? 2
+                : bitrateFactorRef.current < 0.8
+                  ? 1.5
+                  : 1
+            params.degradationPreference =
+              gameModeRef.current || bitrateFactorRef.current < 0.8
+                ? 'maintain-framerate'
+                : 'maintain-resolution'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }
-          const signature = JSON.stringify([
-            params.encodings[0].maxBitrate,
-            params.encodings[0].maxFramerate,
-            params.encodings[0].scaleResolutionDownBy,
-            params.degradationPreference,
-          ])
-          if (senderParamsRef.current.get(sender) === signature) continue
           await sender.setParameters(params)
-          senderParamsRef.current.set(sender, signature)
         } catch {
           /* alguns navegadores recusam parâmetros antes da negociação */
         }
       }
     }
-  }, [captureCap])
+  }, [])
 
   const setGameMode = useCallback(
     (on: boolean) => {
       gameModeRef.current = on
       setGameModeState(on)
       const track = localStreamRef.current?.getVideoTracks()[0]
-      if (track) {
-        track.contentHint = on ? 'motion' : 'detail'
-        /* trocar de modo no meio da transmissão também troca o teto
-           de quadros da captura, não só o do codificador */
-        const capNow = captureCap()
-        void track
-          .applyConstraints({
-            width: { ideal: capNow.width, max: capNow.width },
-            height: { ideal: capNow.height, max: capNow.height },
-            frameRate: { ideal: on ? 60 : 30, max: on ? 60 : 30 },
-          })
-          .catch(() => undefined)
-      }
+      if (track) track.contentHint = on ? 'motion' : 'detail'
       void applySenderParams()
-      /* trocar de modo no meio também troca o codec negociado;
-         sem renegociar, o codec do modo anterior ficava valendo */
-      if (track) void attachLocalTracksRef.current?.()
     },
-    [applySenderParams, captureCap],
+    [applySenderParams],
   )
 
   const preferCodecs = useCallback((pc: RTCPeerConnection) => {
     if (!('getCapabilities' in RTCRtpSender)) return
     const caps = RTCRtpSender.getCapabilities('video')
     if (!caps) return
-    const rank = (mime: string) =>
-      codecRank(mime, {
-        gameMode: gameModeRef.current,
-        safeEncode: safeEncodeRef.current,
-        gameCrashed: gameCrashedRef.current,
-      })
+    const rank = (mime: string) => {
+      const m = mime.toLowerCase()
+      /* modo jogo: H.264 primeiro, porque a placa de vídeo codifica
+         e o processador fica livre para o jogo */
+      if (gameModeRef.current && m.includes('h264')) return 0
+      if (m.includes('vp9')) return gameModeRef.current ? 1 : 0
+      if (m.includes('h264')) return 1
+      if (m.includes('vp8')) return 2
+      if (m.includes('av1')) return 3
+      return 4
+    }
     const sorted = [...caps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType))
     for (const transceiver of pc.getTransceivers()) {
       if (transceiver.sender.track?.kind === 'video' && 'setCodecPreferences' in transceiver) {
@@ -885,10 +778,6 @@ current.controllerId !== myId.current
     },
     [applySenderParams, ensureConnection, negotiate, preferCodecs],
   )
-
-  useEffect(() => {
-    attachLocalTracksRef.current = attachLocalTracks
-  }, [attachLocalTracks])
 
   const handleSignal = useCallback(
     async (rawSignal: unknown, isRetry = false) => {
@@ -1163,12 +1052,6 @@ current.controllerId !== myId.current
   handleSignalRef.current = handleSignal
 
   const stopShare = useCallback(async () => {
-    try {
-      window.localStorage.removeItem('screen:transmitting')
-      window.localStorage.removeItem('screen:game-transmitting')
-    } catch {
-      /* ignore */
-    }
     const stream = localStreamRef.current
     localStreamRef.current = null
     localLiveRef.current = false
@@ -1197,22 +1080,14 @@ current.controllerId !== myId.current
       )
       return
     }
-    const q = captureCap()
-    try {
-      window.localStorage.setItem('screen:transmitting', '1')
-      if (gameModeRef.current) {
-        window.localStorage.setItem('screen:game-transmitting', '1')
-      }
-    } catch {
-      /* sem marcador, sem detecção de crash */
-    }
+    const q = qualityById(qualityRef.current)
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
-          width: { ideal: q.width, max: q.width },
-          height: { ideal: q.height, max: q.height },
-          frameRate: { ideal: gameModeRef.current ? 60 : 30, max: gameModeRef.current ? 60 : 30 },
+          width: { ideal: q.width },
+          height: { ideal: q.height },
+          frameRate: { ideal: gameModeRef.current ? 60 : 30, max: 60 },
         },
         audio: {
           echoCancellation: false,
@@ -1227,12 +1102,6 @@ current.controllerId !== myId.current
         selfBrowserSurface: 'exclude',
       } as DisplayMediaStreamOptions)
     } catch (err) {
-      try {
-        window.localStorage.removeItem('screen:transmitting')
-        window.localStorage.removeItem('screen:game-transmitting')
-      } catch {
-        /* ignore */
-      }
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         setNotice(
           L('Compartilhamento cancelado ou negado. Nada foi transmitido. Para tentar de novo, aperte Transmitir e escolha uma aba, janela ou a tela inteira.', 'Sharing cancelled or denied. Nothing was streamed.'),
@@ -1272,27 +1141,26 @@ current.controllerId !== myId.current
       startingShareRef.current = false
       setStartingShare(false)
     }
-  }, [attachLocalTracks, captureCap, sendStreamState, stopShare, trackPresence])
+  }, [attachLocalTracks, sendStreamState, stopShare, trackPresence])
 
   const setQuality = useCallback(
     async (id: QualityId) => {
       qualityRef.current = id
-      qualityTouchedRef.current = true
       setQualityState(id)
-      const q = captureCap()
+      const q = qualityById(id)
       const track = localStreamRef.current?.getVideoTracks()[0]
       if (track) {
         await track
           .applyConstraints({
-            width: { ideal: q.width, max: q.width },
-            height: { ideal: q.height, max: q.height },
-            frameRate: { ideal: gameModeRef.current ? 60 : 30, max: gameModeRef.current ? 60 : 30 },
+            width: { ideal: q.width },
+            height: { ideal: q.height },
+            frameRate: { ideal: gameModeRef.current ? 60 : 30, max: 60 },
           })
           .catch(() => undefined)
       }
       await applySenderParams()
     },
-    [applySenderParams, captureCap],
+    [applySenderParams],
   )
 
   useEffect(() => {
@@ -1415,40 +1283,16 @@ current.controllerId !== myId.current
           frozenRef.current.observe(null, null, false)
         }
         /* qualidade adaptativa: perda alta reduz a taxa enviada em
-           degraus; rede limpa devolve o teto aos poucos. A perda é
-           medida no intervalo entre leituras, não acumulada desde o
-           começo: a conta acumulada prendia a taxa no piso por
-           minutos depois de um soluço de rede já resolvido. */
+           degraus; rede limpa devolve o teto aos poucos */
         if (packetsLost !== null && packets) {
-          const prev = lossPrevRef.current
-          lossPrevRef.current = { lost: packetsLost, total: packets }
-          const deltaTotal = prev && packets >= prev.total ? packets - prev.total : 0
-          const deltaLost =
-            prev && packetsLost >= prev.lost ? packetsLost - prev.lost : 0
-          if (
-            deltaTotal > 100 &&
-            Date.now() - lastAdaptiveRef.current >= 4000
-          ) {
-            const lossRatio = deltaLost / deltaTotal
-            if (lossRatio > 0.08 && bitrateFactorRef.current > 0.35) {
-              bitrateFactorRef.current = Math.max(
-                0.35,
-                bitrateFactorRef.current * 0.7,
-              )
-              lastAdaptiveRef.current = Date.now()
-              screenLog('bitrate-down', {
-                factor: bitrateFactorRef.current,
-                relay,
-              })
-              void applySenderParams()
-            } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
-              bitrateFactorRef.current = Math.min(
-                1,
-                bitrateFactorRef.current * 1.25,
-              )
-              lastAdaptiveRef.current = Date.now()
-              void applySenderParams()
-            }
+          const lossRatio = packetsLost / packets
+          if (lossRatio > 0.08 && bitrateFactorRef.current > 0.35) {
+            bitrateFactorRef.current = Math.max(0.35, bitrateFactorRef.current * 0.7)
+            screenLog('bitrate-down', { factor: bitrateFactorRef.current, relay })
+            void applySenderParams()
+          } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
+            bitrateFactorRef.current = Math.min(1, bitrateFactorRef.current * 1.25)
+            void applySenderParams()
           }
         }
       } catch {

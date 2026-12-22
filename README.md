@@ -33,12 +33,12 @@ Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo ass
 
 | Opção | Resolução máxima | Taxa máxima |
 | --- | --- | --- |
-| 720p | 1280×720 | 6 Mb/s |
-| 1080p (padrão) | 1920×1080 | 10 Mb/s |
-| 1440p | 2560×1440 | 16 Mb/s |
-| 2160p | 3840×2160 | 28 Mb/s |
+| 720p | 1280×720 | 4 Mb/s |
+| 1080p (padrão) | 1920×1080 | 8 Mb/s |
+| 1440p | 2560×1440 | 14 Mb/s |
+| 2160p | 3840×2160 | 24 Mb/s |
 
-A opção é um teto, não uma promessa: não há upscale artificial. Com mais gente assistindo, a taxa é dividida entre os espectadores para o upload de quem transmite não multiplicar; a resolução continua a escolhida. A resolução real, a taxa, os quadros, o codec e a latência aparecem na sala, medidos da conexão de verdade. No Modo Texto, codecs preferidos, quando o navegador suporta: VP9, depois H.264, VP8 e AV1. No Modo Jogo: H.264 primeiro, 720p60 por padrão com teto de 8 Mb/s e até 1080p60 com teto de 12 Mb/s ao escolher qualidade maior; 1440p/2160p no Jogo param em 1080p60, porque resolução máxima é o trabalho do Modo Texto. Se a página cair durante a transmissão, só a tentativa seguinte usa o caminho seguro mais leve; depois a qualidade escolhida volta sozinha.
+A opção é um teto, não uma promessa: não há upscale artificial. Com mais gente assistindo, a taxa é dividida entre os espectadores para o upload de quem transmite não multiplicar; a resolução continua a escolhida. A resolução real, a taxa, os quadros, o codec e a latência aparecem na sala, medidos da conexão de verdade. Codecs preferidos, quando o navegador suporta: VP9, depois H.264, VP8 e AV1.
 
 Para o áudio ir junto, compartilhe uma **aba** marcando a opção de compartilhar o áudio dela, ou a **tela inteira** no Windows. Compartilhar uma janela isolada normalmente não captura som; nesse caso o Screen avisa que está transmitindo sem áudio.
 

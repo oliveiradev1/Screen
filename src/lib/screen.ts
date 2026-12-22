@@ -54,10 +54,10 @@ export interface Quality {
 }
 
 export const QUALITIES: Quality[] = [
-  { id: '720p', label: '720p', width: 1280, height: 720, maxBitrate: 6_000_000 },
-  { id: '1080p', label: '1080p', width: 1920, height: 1080, maxBitrate: 10_000_000 },
-  { id: '1440p', label: '1440p', width: 2560, height: 1440, maxBitrate: 16_000_000 },
-  { id: '2160p', label: '2160p · 4K', width: 3840, height: 2160, maxBitrate: 28_000_000 },
+  { id: '720p', label: '720p', width: 1280, height: 720, maxBitrate: 4_000_000 },
+  { id: '1080p', label: '1080p', width: 1920, height: 1080, maxBitrate: 8_000_000 },
+  { id: '1440p', label: '1440p', width: 2560, height: 1440, maxBitrate: 14_000_000 },
+  { id: '2160p', label: '2160p · 4K', width: 3840, height: 2160, maxBitrate: 24_000_000 },
 ]
 
 export function qualityById(id: QualityId): Quality {
