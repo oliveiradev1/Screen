@@ -29,3 +29,6 @@ dist-ssr
 !.env.example
 
 .test-build
+
+# Imagem de compartilhamento gerada no build
+public/og-v3.jpg
