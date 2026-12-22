@@ -16,7 +16,9 @@ import {
   FrozenDetector,
   PresenceGrace,
   SAFE_CAPTURE,
+  codecRank,
   gameCaptureCap,
+  senderDegradation,
 } from '../lib/stability'
 import {
   SignalRateLimiter,
@@ -143,7 +145,7 @@ export function useScreenRoom(
   /* caminho seguro pós-crash: VP9 + teto 720p (ver stability.ts) */
   const safeEncodeRef = useRef(false)
   /* crash anterior especificamente no Modo Jogo: próxima tentativa
-     do Jogo cai para 480p60 (ver stability.ts) */
+     do Jogo cai para 540p60 (ver stability.ts) */
   const gameCrashedRef = useRef(false)
   const qualityTouchedRef = useRef(false)
   const phaseRef = useRef<Phase>('joining')
@@ -173,6 +175,8 @@ export function useScreenRoom(
      renderizador no Chromium/Brave (STATUS_ILLEGAL_INSTRUCTION) */
   const senderParamsRef = useRef(new WeakMap<RTCRtpSender, string>())
   const lastAdaptiveRef = useRef(0)
+  const attachLocalTracksRef = useRef<(() => Promise<void>) | null>(null)
+  const lossPrevRef = useRef<{ lost: number; total: number } | null>(null)
 
   useEffect(() => {
     remoteStreamsRef.current = remoteStreams
@@ -464,34 +468,30 @@ current.controllerId !== myId.current
     }
   }, [discordProfile, sendStreamState, trackPresence])
 
-  /* Detecção de crash: ao transmitir, um marcador fica no
-     sessionStorage. Parar normalmente ou recarregar a página limpa
-     o marcador (beforeunload); se a página voltar com o marcador
-     presente, a transmissão anterior morreu com o renderizador
-     (STATUS_ILLEGAL_INSTRUCTION, suspeito: codificador H.264 por
-     hardware/driver). Aí o caminho seguro liga sozinho e fica
-     guardado para as próximas visitas neste navegador. */
+  /* Detecção de crash: ao transmitir, marcadores ficam no
+     localStorage. Parar normalmente ou fechar/recarregar a página
+     limpa os marcadores (beforeunload); se a página voltar com um
+     marcador presente, a transmissão anterior morreu com o
+     renderizador (STATUS_ILLEGAL_INSTRUCTION). Aí o caminho seguro
+     vale só para esta sessão, na tentativa seguinte, e some sozinho:
+     nada de teto permanente para quem caiu uma vez. */
   useEffect(() => {
     try {
-      if (window.localStorage.getItem('screen:safe-encode') === '1') {
-        safeEncodeRef.current = true
-      }
-      /* marcador do Jogo fica no localStorage, não no sessionStorage:
-         se a aba caiu e a pessoa abre o link em outra aba, o
-         sessionStorage é novo e o caminho seguro nunca ligava */
+      /* versões anteriores guardavam o caminho seguro para sempre;
+         apaga a chave velha sem ligar o teto */
+      window.localStorage.removeItem('screen:safe-encode')
+      window.localStorage.removeItem('screen:transmitting')
       if (window.localStorage.getItem('screen:game-transmitting') === '1') {
         window.localStorage.removeItem('screen:game-transmitting')
         gameCrashedRef.current = true
         setNotice(
-          L('A transmissão anterior no Modo Jogo caiu junto com a página. A próxima tentativa vai em 480p60, mais estável neste computador.', 'The previous Game mode stream crashed with the page. The next try will use 480p60, more stable on this computer.'),
+          L('A transmissão anterior no Modo Jogo caiu junto com a página. Só a próxima tentativa vai em 540p60, mais estável neste computador; depois a qualidade escolhida volta.', 'The previous Game mode stream crashed with the page. Only the next try will use 540p60, more stable on this computer; then your chosen quality returns.'),
         )
-      }
-      if (window.sessionStorage.getItem('screen:transmitting') === '1') {
-        window.sessionStorage.removeItem('screen:transmitting')
+      } else if (window.localStorage.getItem('screen:transmitting') === '1') {
+        window.localStorage.removeItem('screen:transmitting')
         safeEncodeRef.current = true
-        window.localStorage.setItem('screen:safe-encode', '1')
         setNotice(
-          L('A transmissão anterior caiu junto com a página. Liguei o caminho seguro: VP9 em até 720p, mais estável neste computador.', 'The previous stream crashed with the page. Safe path on: VP9 up to 720p, more stable on this computer.'),
+          L('A transmissão anterior caiu junto com a página. Só a próxima tentativa vai no caminho seguro, VP9 em até 720p; depois a qualidade escolhida volta.', 'The previous stream crashed with the page. Only the next try will use the safe path, VP9 up to 720p; then your chosen quality returns.'),
         )
       }
     } catch {
@@ -499,7 +499,7 @@ current.controllerId !== myId.current
     }
     const clearMarker = () => {
       try {
-        window.sessionStorage.removeItem('screen:transmitting')
+        window.localStorage.removeItem('screen:transmitting')
         window.localStorage.removeItem('screen:game-transmitting')
       } catch {
         /* ignore */
@@ -510,10 +510,10 @@ current.controllerId !== myId.current
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /* Teto efetivo de captura: Modo Texto como sempre (caminho seguro
-     720p, senão a qualidade escolhida). Modo Jogo tem teto próprio
-     em stability.ts: 540p60 padrão, 720p60 no máximo, 480p60 depois
-     de um crash no Jogo. */
+  /* Teto efetivo de captura: Modo Texto respeita a qualidade
+     escolhida (caminho seguro pós-crash limita a 720p só na
+     tentativa seguinte). Modo Jogo: 720p60 por padrão, 1080p60 ao
+     escolher qualidade maior, 540p60 depois de crash no Jogo. */
   const captureCap = useCallback(() => {
     const q = qualityById(qualityRef.current)
     if (gameModeRef.current) {
@@ -543,16 +543,11 @@ current.controllerId !== myId.current
   const applySenderParams = useCallback(async (onlyPeerId?: string) => {
     const q = qualityById(qualityRef.current)
     const viewers = Math.max(1, connsRef.current.size)
-    /* Modo Jogo usa a taxa do teto próprio (540p60 = 2,8 Mb/s): taxa
-       alta satura upload doméstico, o jogo sente no ping e o
-       codificador trabalha mais */
     const capped = captureCap()
     const cap = gameModeRef.current
       ? capped.maxBitrate
       : Math.min(q.maxBitrate, capped.maxBitrate)
-    /* no Jogo a taxa é fixa: fator adaptativo mudando a taxa no meio
-       reconfigura o codificador, um dos suspeitos do crash */
-    const factor = gameModeRef.current ? 1 : bitrateFactorRef.current
+    const factor = bitrateFactorRef.current
     const perViewer = Math.round((cap * factor) / viewers)
     const targets = onlyPeerId
       ? [connsRef.current.get(onlyPeerId)].filter(Boolean)
@@ -569,25 +564,18 @@ current.controllerId !== myId.current
                metade o trabalho do codificador sem perder nitidez.
                60 fps só no Modo Jogo, que é movimento. */
             params.encodings[0].maxFramerate = gameModeRef.current ? 60 : 30
-            /* qualidade automática mexe só na taxa. Mudar a escala de
-               resolução no meio da transmissão obriga o codificador
-               a reiniciar com outro tamanho, outro gatilho de crash
-               em placa/driver fraco; a resolução fica a escolhida. */
-            /* resolução fixa nos dois modos: no Jogo, o
-               maintain-framerate com escala livre fazia o navegador
-               redimensionar a imagem no meio da transmissão para
-               segurar os quadros, e cada redimensionamento
-               reconfigura o codificador — suspeito direto do crash
-               que só acontecia no Jogo. Sob pressão ele derruba
-               quadros, não o tamanho. */
-            params.encodings[0].scaleResolutionDownBy = 1
-            params.degradationPreference = 'maintain-resolution'
-            params.encodings[0].networkPriority = gameModeRef.current
-              ? 'medium'
-              : 'high'
-            params.encodings[0].priority = gameModeRef.current
-              ? 'medium'
-              : 'high'
+            /* sob perda, taxa e resolução descem juntas em degraus
+               espaçados; resolução travada com taxa baixa era o
+               quadro grande todo pixelado */
+            const degradation = senderDegradation(
+              factor,
+              gameModeRef.current,
+            )
+            params.encodings[0].scaleResolutionDownBy =
+              degradation.scaleResolutionDownBy
+            params.degradationPreference = degradation.degradationPreference
+            params.encodings[0].networkPriority = 'high'
+            params.encodings[0].priority = 'high'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }
@@ -626,6 +614,9 @@ current.controllerId !== myId.current
           .catch(() => undefined)
       }
       void applySenderParams()
+      /* trocar de modo no meio também troca o codec negociado;
+         sem renegociar, o codec do modo anterior ficava valendo */
+      if (track) void attachLocalTracksRef.current?.()
     },
     [applySenderParams, captureCap],
   )
@@ -634,41 +625,12 @@ current.controllerId !== myId.current
     if (!('getCapabilities' in RTCRtpSender)) return
     const caps = RTCRtpSender.getCapabilities('video')
     if (!caps) return
-    const rank = (mime: string) => {
-      const m = mime.toLowerCase()
-      /* Modo Jogo: VP8 primeiro. É codificação por software leve e
-         madura, longe do H.264 por hardware/driver e do VP9 pesado
-         em 60fps — os dois caminhos que já derrubaram a página
-         dele telando movimento. O Modo Texto segue no ranking de
-         baixo, intocado. */
-      if (gameModeRef.current) {
-        if (m.includes('vp8')) return 0
-        if (m.includes('vp9')) return 1
-        if (m.includes('h264')) return 2
-        if (m.includes('av1')) return 3
-        return 4
-      }
-      /* H.264 primeiro nos dois modos: a placa de vídeo codifica e
-         o processador fica livre. VP9 em 1080p é codificação por
-         software pesada, e em PC fraco o renderizador do
-         Chromium/Brave cai no meio da transmissão
-         (STATUS_ILLEGAL_INSTRUCTION). VP9 segue como reserva
-         quando o outro lado não aceita H.264. */
-      /* caminho seguro pós-crash: VP9 primeiro, longe do
-         codificador H.264 por hardware suspeito do crash */
-      if (safeEncodeRef.current) {
-        if (m.includes('vp9')) return 0
-        if (m.includes('vp8')) return 1
-        if (m.includes('h264')) return 2
-        if (m.includes('av1')) return 3
-        return 4
-      }
-      if (m.includes('h264')) return 0
-      if (m.includes('vp9')) return 1
-      if (m.includes('vp8')) return 2
-      if (m.includes('av1')) return 3
-      return 4
-    }
+    const rank = (mime: string) =>
+      codecRank(mime, {
+        gameMode: gameModeRef.current,
+        safeEncode: safeEncodeRef.current,
+        gameCrashed: gameCrashedRef.current,
+      })
     const sorted = [...caps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType))
     for (const transceiver of pc.getTransceivers()) {
       if (transceiver.sender.track?.kind === 'video' && 'setCodecPreferences' in transceiver) {
@@ -923,6 +885,10 @@ current.controllerId !== myId.current
     },
     [applySenderParams, ensureConnection, negotiate, preferCodecs],
   )
+
+  useEffect(() => {
+    attachLocalTracksRef.current = attachLocalTracks
+  }, [attachLocalTracks])
 
   const handleSignal = useCallback(
     async (rawSignal: unknown, isRetry = false) => {
@@ -1198,7 +1164,7 @@ current.controllerId !== myId.current
 
   const stopShare = useCallback(async () => {
     try {
-      window.sessionStorage.removeItem('screen:transmitting')
+      window.localStorage.removeItem('screen:transmitting')
       window.localStorage.removeItem('screen:game-transmitting')
     } catch {
       /* ignore */
@@ -1233,7 +1199,7 @@ current.controllerId !== myId.current
     }
     const q = captureCap()
     try {
-      window.sessionStorage.setItem('screen:transmitting', '1')
+      window.localStorage.setItem('screen:transmitting', '1')
       if (gameModeRef.current) {
         window.localStorage.setItem('screen:game-transmitting', '1')
       }
@@ -1262,7 +1228,7 @@ current.controllerId !== myId.current
       } as DisplayMediaStreamOptions)
     } catch (err) {
       try {
-        window.sessionStorage.removeItem('screen:transmitting')
+        window.localStorage.removeItem('screen:transmitting')
         window.localStorage.removeItem('screen:game-transmitting')
       } catch {
         /* ignore */
@@ -1449,27 +1415,40 @@ current.controllerId !== myId.current
           frozenRef.current.observe(null, null, false)
         }
         /* qualidade adaptativa: perda alta reduz a taxa enviada em
-           degraus, sem mexer na resolução escolhida; rede limpa
-           devolve o teto aos poucos */
-        /* degrau no máximo a cada 6s: mudar a taxa a cada leitura
-           reconfigura o codificador sem parar */
-        if (
-          !gameModeRef.current &&
-          packetsLost !== null &&
-          packets &&
-          packets > 100 &&
-          Date.now() - lastAdaptiveRef.current >= 6000
-        ) {
-          const lossRatio = packetsLost / packets
-          if (lossRatio > 0.08 && bitrateFactorRef.current > 0.35) {
-            bitrateFactorRef.current = Math.max(0.35, bitrateFactorRef.current * 0.7)
-            lastAdaptiveRef.current = Date.now()
-            screenLog('bitrate-down', { factor: bitrateFactorRef.current, relay })
-            void applySenderParams()
-          } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
-            bitrateFactorRef.current = Math.min(1, bitrateFactorRef.current * 1.25)
-            lastAdaptiveRef.current = Date.now()
-            void applySenderParams()
+           degraus; rede limpa devolve o teto aos poucos. A perda é
+           medida no intervalo entre leituras, não acumulada desde o
+           começo: a conta acumulada prendia a taxa no piso por
+           minutos depois de um soluço de rede já resolvido. */
+        if (packetsLost !== null && packets) {
+          const prev = lossPrevRef.current
+          lossPrevRef.current = { lost: packetsLost, total: packets }
+          const deltaTotal = prev && packets >= prev.total ? packets - prev.total : 0
+          const deltaLost =
+            prev && packetsLost >= prev.lost ? packetsLost - prev.lost : 0
+          if (
+            deltaTotal > 100 &&
+            Date.now() - lastAdaptiveRef.current >= 4000
+          ) {
+            const lossRatio = deltaLost / deltaTotal
+            if (lossRatio > 0.08 && bitrateFactorRef.current > 0.35) {
+              bitrateFactorRef.current = Math.max(
+                0.35,
+                bitrateFactorRef.current * 0.7,
+              )
+              lastAdaptiveRef.current = Date.now()
+              screenLog('bitrate-down', {
+                factor: bitrateFactorRef.current,
+                relay,
+              })
+              void applySenderParams()
+            } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
+              bitrateFactorRef.current = Math.min(
+                1,
+                bitrateFactorRef.current * 1.25,
+              )
+              lastAdaptiveRef.current = Date.now()
+              void applySenderParams()
+            }
           }
         }
       } catch {
