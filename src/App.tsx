@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { About } from './components/About'
 import { Legal } from './components/Legal'
-import { Bell, Download, Minus, Square, X } from 'lucide-react'
+import { Bell, ChevronLeft, ChevronRight, Download, Minus, Square, X } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
 import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks, windowAction } from './lib/desktop'
 import { Home, rememberRoom } from './components/Home'
@@ -271,9 +271,18 @@ export default function App() {
     <>
       {isDesktopApp ? (
         <header className="titlebar" data-tauri-drag-region>
-          <button type="button" className="titlebar-brand" onClick={leave} aria-label={L('Screen, voltar ao início', 'Screen, back to home')}>
+          <div className="titlebar-nav">
+            <button type="button" onClick={() => window.history.back()} aria-label={L('Voltar', 'Back')}>
+              <ChevronLeft size={17} aria-hidden />
+            </button>
+            <button type="button" onClick={() => window.history.forward()} aria-label={L('Avançar', 'Forward')}>
+              <ChevronRight size={17} aria-hidden />
+            </button>
+          </div>
+          <div className="titlebar-title" data-tauri-drag-region>
             <BrandMark />
-          </button>
+            <span>Screen</span>
+          </div>
           <div className="titlebar-drag" data-tauri-drag-region />
           {updateVersion && (
             <button
@@ -291,6 +300,20 @@ export default function App() {
               {updating ? L('Atualizando...', 'Updating...') : L(`Atualizar para ${updateVersion}`, `Update to ${updateVersion}`)}
             </button>
           )}
+          <button type="button" className="titlebar-lang" onClick={toggleLang} aria-label="Language">
+            {lang === 'pt' ? 'EN' : 'PT'}
+          </button>
+          <a
+            className="titlebar-bell"
+            href="https://github.com/oliveiradev1/Screen/releases/latest"
+            target="_blank"
+            rel="noreferrer"
+            aria-label={L('Novidades do Screen', 'Screen news')}
+            title={t(lang, 'news')}
+          >
+            <Bell size={15} aria-hidden />
+          </a>
+          <span className="titlebar-sep" aria-hidden />
           <div className="titlebar-controls">
             <button type="button" onClick={() => void windowAction('minimize')} aria-label={L('Minimizar', 'Minimize')}>
               <Minus size={15} aria-hidden />

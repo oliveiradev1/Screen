@@ -1718,3 +1718,41 @@ button.person:hover {
 @media (prefers-reduced-motion: reduce) {
   .home-intro > *, .app-home-box > *, .stage, .person, .thumb, .dot.live { animation: none; }
 }
+
+/* Barra do app estilo Discord: setas a esquerda, Screen no meio,
+   idioma e sino antes dos controles da janela. */
+.titlebar { position: relative; }
+.titlebar-nav { display: flex; gap: 2px; padding-left: 6px; }
+.titlebar-nav button {
+  width: 28px; height: 26px; display: grid; place-items: center;
+  background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer;
+}
+.titlebar-nav button:hover { background: var(--panel); color: var(--ink); }
+.titlebar-title {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 7px;
+  font-weight: 700; font-size: 13.5px; color: var(--ink); pointer-events: none;
+}
+.titlebar-title .brand-mark { width: 15px; height: 15px; }
+.titlebar-lang {
+  background: none; border: 0; color: var(--muted); cursor: pointer;
+  font: 700 12px var(--mono); letter-spacing: 0.06em;
+  text-decoration: underline; text-underline-offset: 3px; padding: 6px 4px;
+}
+.titlebar-lang:hover { color: var(--ink); }
+.titlebar-bell {
+  display: grid; place-items: center; width: 30px; height: 30px;
+  color: var(--muted); border-radius: 6px;
+}
+.titlebar-bell:hover { background: var(--panel); color: var(--ink); }
+.titlebar-sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px 0 2px; }
+
+/* Home do app cabendo na janela, sem scroll */
+.app-home { padding: 18px 20px; }
+.app-home-box { gap: 13px; }
+.app-home-box h1 { font-size: 38px; }
+.app-home .field { margin: 0; }
+.app-create { padding: 13px; margin-top: 2px; }
+.app-recents { gap: 7px; margin-top: 2px; }
+.app-recent { padding: 10px 14px; }
+.app-home-links { margin-top: 4px; justify-content: center; }

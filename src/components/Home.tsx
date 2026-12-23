@@ -220,7 +220,7 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
           {recents.length > 0 && (
             <div className="app-recents">
               <span className="hud">{L('Salas recentes', 'Recent rooms')}</span>
-              {recents.map((recent) => (
+              {recents.slice(0, 3).map((recent) => (
                 <button
                   key={recent}
                   type="button"
@@ -237,9 +237,10 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
           )}
           {error && <p className="form-error" role="alert">{error}</p>}
           <nav className="app-home-links" aria-label="Links">
-            <a href="/sobre">{L('Como funciona', 'How it works')}</a>
-            <a href="/privacidade">{L('Privacidade', 'Privacy')}</a>
-            <a href="/termos">{L('Termos', 'Terms')}</a>
+            <a href="https://usescreen.vercel.app/sobre" target="_blank" rel="noreferrer">{L('Como funciona', 'How it works')}</a>
+            <a href="https://usescreen.vercel.app/privacidade" target="_blank" rel="noreferrer">{L('Privacidade', 'Privacy')}</a>
+            <a href="https://usescreen.vercel.app/termos" target="_blank" rel="noreferrer">{L('Termos', 'Terms')}</a>
+            <a href="https://github.com/oliveiradev1/Screen" target="_blank" rel="noreferrer">GitHub</a>
           </nav>
         </div>
       </main>
