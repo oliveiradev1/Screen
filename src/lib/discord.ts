@@ -1,5 +1,6 @@
 import type { Session, User } from '@supabase/supabase-js'
 import { getSupabase, supabaseKey, supabaseUrl } from './screen'
+import { isDesktopApp, openExternal } from './desktop'
 
 /* Perfil público do Discord que viaja só na presença efêmera da sala.
    Nada disto é gravado em tabela nenhuma: quando a pessoa sai, some.
@@ -215,6 +216,18 @@ export async function isDiscordProviderEnabled(): Promise<boolean> {
 
 export async function signInWithDiscord(redirectTo: string): Promise<string | null> {
   const supabase = getSupabase()
+  if (isDesktopApp) {
+    /* No app o login abre no navegador padrão (onde a pessoa já está
+       logada no Discord) e volta pelo deep link screen://auth com o
+       código PKCE. Nunca navega dentro da janela do app. */
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'discord',
+      options: { redirectTo: 'screen://auth', scopes: 'identify', skipBrowserRedirect: true },
+    })
+    if (error || !data.url) return error ? error.message : 'sem url'
+    await openExternal(data.url)
+    return null
+  }
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'discord',
     options: {

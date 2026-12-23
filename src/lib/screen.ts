@@ -1,4 +1,4 @@
-import { publicOrigin } from './desktop'
+import { isDesktopApp, publicOrigin } from './desktop'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
@@ -16,7 +16,7 @@ export function getSupabase(): SupabaseClient {
   }
   if (!client) {
     client = createClient(supabaseUrl, supabaseKey, {
-      auth: { persistSession: true, autoRefreshToken: true },
+      auth: { persistSession: true, autoRefreshToken: true, flowType: isDesktopApp ? 'pkce' : 'implicit' },
       realtime: { params: { eventsPerSecond: 20 } },
     })
   }

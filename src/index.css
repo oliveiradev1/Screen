@@ -1575,7 +1575,7 @@ button.person:hover {
 
 /* Home do app desktop: uma coluna, sem a parte de apresentacao do site */
 .app-home {
-  min-height: calc(100vh - 57px);
+  min-height: calc(100vh - 36px);
   display: grid;
   place-items: center;
   padding: 32px 20px;
@@ -1635,3 +1635,42 @@ button.person:hover {
 }
 .app-home-links a { color: var(--muted); text-decoration: none; }
 .app-home-links a:hover { color: var(--ink); }
+
+/* Barra de titulo propria do app desktop, no estilo do Discord:
+   fininha, arrastavel, controles no canto direito. */
+.titlebar {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  height: 100%;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+.titlebar-brand .brand-mark { width: 16px; height: 16px; }
+.titlebar-drag { flex: 1; height: 100%; }
+.titlebar-controls { display: flex; height: 100%; margin-left: 8px; }
+.titlebar-controls button {
+  width: 46px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+.titlebar-controls button:hover { background: var(--panel); color: var(--ink); }
+.titlebar-controls .titlebar-close:hover { background: #c42b1c; color: #fff; }

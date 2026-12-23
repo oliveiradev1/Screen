@@ -39,6 +39,7 @@ export function interceptExternalLinks(): () => void {
 /* screen://s/CODIGO abre a sala direto no app. */
 export async function listenDeepLinks(
   onRoomCode: (code: string) => void,
+  onAuthCode?: (code: string | null) => void,
 ): Promise<() => void> {
   if (!isDesktopApp) return () => {}
   const { getCurrent, onOpenUrl } = await import('@tauri-apps/plugin-deep-link')
@@ -46,6 +47,10 @@ export async function listenDeepLinks(
     for (const raw of urls ?? []) {
       const match = raw.match(/^screen:\/\/s\/([A-Za-z0-9-]+)/)
       if (match) onRoomCode(match[1])
+      if (raw.startsWith('screen://auth')) {
+        const code = new URL(raw).searchParams.get('code')
+        onAuthCode?.(code)
+      }
     }
   }
   handle(await getCurrent())
@@ -80,4 +85,14 @@ export async function installUpdate(): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/* Controles da barra de titulo propria do app (estilo Discord). */
+export async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close'): Promise<void> {
+  if (!isDesktopApp) return
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  const win = getCurrentWindow()
+  if (action === 'minimize') await win.minimize()
+  else if (action === 'toggleMaximize') await win.toggleMaximize()
+  else await win.close()
 }

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { About } from './components/About'
 import { Legal } from './components/Legal'
-import { Bell, Download } from 'lucide-react'
+import { Bell, Download, Minus, Square, X } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
-import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks } from './lib/desktop'
+import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks, windowAction } from './lib/desktop'
 import { Home, rememberRoom } from './components/Home'
 import { Room } from './components/Room'
 import {
@@ -167,15 +167,22 @@ export default function App() {
   const [initialError, setInitialError] = useState(invalidLinkError)
   useEffect(() => {
     let stop: (() => void) | undefined
-    void listenDeepLinks((raw) => {
-      const code = normalizeRoomCode(raw)
-      if (isValidRoomCode(code)) {
-        window.history.pushState(null, '', `/s/${code}`)
-        setSession(null)
-        setInitialCode(code)
-        setInitialError(null)
-      }
-    }).then((fn) => { stop = fn })
+    void listenDeepLinks(
+      (raw) => {
+        const code = normalizeRoomCode(raw)
+        if (isValidRoomCode(code)) {
+          window.history.pushState(null, '', `/s/${code}`)
+          setSession(null)
+          setInitialCode(code)
+          setInitialError(null)
+        }
+      },
+      (authCode) => {
+        if (authCode && isConfigured) {
+          void getSupabase().auth.exchangeCodeForSession(authCode)
+        }
+      },
+    ).then((fn) => { stop = fn })
     return () => stop?.()
   }, [])
   const [about, setAbout] = useState(() => window.location.pathname === '/sobre')
@@ -285,6 +292,41 @@ export default function App() {
 
   return (
     <>
+      {isDesktopApp ? (
+        <header className="titlebar" data-tauri-drag-region>
+          <button type="button" className="titlebar-brand" onClick={leave} aria-label={L('Screen, voltar ao início', 'Screen, back to home')}>
+            <BrandMark />
+          </button>
+          <div className="titlebar-drag" data-tauri-drag-region />
+          {updateVersion && (
+            <button
+              type="button"
+              className="install-btn"
+              disabled={updating}
+              onClick={() => {
+                setUpdating(true)
+                void installUpdate().then((ok) => {
+                  if (!ok) setUpdating(false)
+                })
+              }}
+            >
+              <Download size={14} aria-hidden="true" />
+              {updating ? L('Atualizando...', 'Updating...') : L(`Atualizar para ${updateVersion}`, `Update to ${updateVersion}`)}
+            </button>
+          )}
+          <div className="titlebar-controls">
+            <button type="button" onClick={() => void windowAction('minimize')} aria-label={L('Minimizar', 'Minimize')}>
+              <Minus size={15} aria-hidden />
+            </button>
+            <button type="button" onClick={() => void windowAction('toggleMaximize')} aria-label={L('Maximizar', 'Maximize')}>
+              <Square size={12} aria-hidden />
+            </button>
+            <button type="button" className="titlebar-close" onClick={() => void windowAction('close')} aria-label={L('Fechar', 'Close')}>
+              <X size={16} aria-hidden />
+            </button>
+          </div>
+        </header>
+      ) : (
       <header className="topbar">
         <button type="button" className="brand" onClick={leave} aria-label={L('Screen, voltar ao início', 'Screen, back to home')}>
           <BrandMark />
@@ -331,6 +373,7 @@ export default function App() {
           </a>
         </div>
       </header>
+      )}
       {installHint && !installed && (
         <div className="install-hint-banner" role="status">
           <p>{t(lang, 'installHint')}</p>
