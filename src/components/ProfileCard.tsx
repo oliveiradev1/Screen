@@ -66,23 +66,46 @@ export function ProfileCard({ nick, profile, live, isSelf, onClose, onKick }: Pr
         </div>
 
         <div className="profile-body">
-          {profile?.avatarUrl ? (
-            <img
-              className="profile-avatar"
-              src={profile.avatarUrl}
-              alt=""
-              width={76}
-              height={76}
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <span className="profile-avatar profile-avatar-empty" aria-hidden>
-              {displayName.slice(0, 1).toUpperCase()}
+          <span className="profile-avatar-wrap">
+            {profile?.avatarUrl ? (
+              <img
+                className="profile-avatar"
+                src={profile.avatarUrl}
+                alt=""
+                width={76}
+                height={76}
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <span className="profile-avatar profile-avatar-empty" aria-hidden>
+                {displayName.slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            {profile?.decorationUrl && (
+              <img
+                className="profile-decoration"
+                src={profile.decorationUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+              />
+            )}
+          </span>
+          <h2 className={profile?.nameplateUrl ? 'profile-nameplate' : undefined}>
+            {profile?.nameplateUrl && (
+              <video
+                className="nameplate-video"
+                src={profile.nameplateUrl}
+                autoPlay
+                muted
+                loop
+                playsInline
+                aria-hidden
+              />
+            )}
+            <span>
+              {displayName}
+              {isSelf ? ` (${L('você', 'you')})` : ''}
             </span>
-          )}
-          <h2>
-            {displayName}
-            {isSelf ? ` (${L('você', 'you')})` : ''}
           </h2>
           {profile?.username && <p className="profile-username">@{profile.username}</p>}
           <p className="hud">{live ? L('Ao vivo agora', 'Live now') : L('Na sala', 'In the room')}</p>

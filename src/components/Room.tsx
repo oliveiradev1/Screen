@@ -615,7 +615,12 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   ) : (
                     <span className={`dot${room.localLive ? ' live' : ' on'}`} />
                   )}
-                  <span className="who">{nick} ({L('você', 'you')})</span>
+                  <span className="who">
+                    {discordProfile?.nameplateUrl && (
+                      <video className="nameplate-video" src={discordProfile.nameplateUrl} autoPlay muted loop playsInline aria-hidden />
+                    )}
+                    <span>{nick} ({L('você', 'you')})</span>
+                  </span>
                   <span className="hud">{room.localLive ? L('Ao vivo', 'Live') : L('Na sala', 'In the room')}</span>
                 </button>
               </li>
@@ -639,7 +644,12 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     ) : (
                       <span className={`dot${p.live ? ' live' : ' on'}`} />
                     )}
-                    <span className="who">{p.nick}</span>
+                    <span className="who">
+                      {p.profile?.nameplateUrl && (
+                        <video className="nameplate-video" src={p.profile.nameplateUrl} autoPlay muted loop playsInline aria-hidden />
+                      )}
+                      <span>{p.nick}</span>
+                    </span>
                     <span className="hud">{p.live ? L('Ao vivo', 'Live') : L('Na sala', 'In the room')}</span>
                   </button>
                 </li>

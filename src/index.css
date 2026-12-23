@@ -1874,3 +1874,21 @@ button.person:hover {
 .settings-lang.on .settings-radio:after {
   content: ""; position: absolute; inset: 3px; border-radius: 50%; background: #5865f2;
 }
+
+/* Decoracao do avatar e barrinha do nome do Discord */
+.profile-avatar-wrap { position: relative; display: inline-block; }
+.profile-decoration {
+  position: absolute; inset: -12%; width: 124%; height: 124%;
+  pointer-events: none;
+}
+.profile-nameplate {
+  position: relative; overflow: hidden; border-radius: 10px;
+  padding: 8px 14px; display: inline-block;
+}
+.nameplate-video {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; pointer-events: none;
+}
+.profile-nameplate > span { position: relative; }
+.people .who { position: relative; overflow: hidden; border-radius: 7px; padding: 3px 8px; margin-left: -8px; }
+.people .who > span { position: relative; }

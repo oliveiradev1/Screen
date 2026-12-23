@@ -11,6 +11,8 @@ export interface DiscordProfile {
   avatarUrl: string | null
   bannerUrl: string | null
   accentColor: string | null
+  decorationUrl: string | null
+  nameplateUrl: string | null
 }
 
 const CDN = 'https://cdn.discordapp.com'
@@ -46,6 +48,51 @@ function cleanDiscordImage(value: unknown, kind: 'avatars' | 'banners'): string 
   return `${CDN}${path}${cleanSize}`
 }
 
+/* Decoracao do avatar e barrinha do nome (nameplate) tambem so
+   aceitam caminho do CDN do Discord, nos formatos conhecidos. */
+function cleanDecoration(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 300) return null
+  let url: URL
+  try { url = new URL(value) } catch { return null }
+  if (url.protocol !== 'https:' || url.hostname !== 'cdn.discordapp.com') return null
+  if (!/^\/avatar-decoration-presets\/[A-Za-z0-9_]+\.png$/.test(url.pathname)) return null
+  return `${CDN}${url.pathname}?size=240&passthrough=true`
+}
+
+function cleanNameplate(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 300) return null
+  let url: URL
+  try { url = new URL(value) } catch { return null }
+  if (url.protocol !== 'https:' || url.hostname !== 'cdn.discordapp.com') return null
+  if (!/^\/assets\/collectibles\/[A-Za-z0-9_\/-]+\/asset\.webm$/.test(url.pathname)) return null
+  return `${CDN}${url.pathname}`
+}
+
+function decorationFromAsset(asset: unknown): string | null {
+  if (typeof asset !== 'string' || !/^[A-Za-z0-9_]+$/.test(asset)) return null
+  return `${CDN}/avatar-decoration-presets/${asset}.png?size=240&passthrough=true`
+}
+
+function nameplateFromAsset(asset: unknown): string | null {
+  if (typeof asset !== 'string') return null
+  const clean = asset.replace(/^\/+|\/+$/g, '')
+  if (!/^[A-Za-z0-9_\/-]+$/.test(clean) || clean.includes('..')) return null
+  return `${CDN}/assets/collectibles/${clean}/asset.webm`
+}
+
+function collectibleUrls(source: Record<string, unknown>): {
+  decorationUrl: string | null
+  nameplateUrl: string | null
+} {
+  const decoration = asRecord(source.avatar_decoration_data)
+  const collectibles = asRecord(source.collectibles)
+  const nameplate = asRecord(collectibles.nameplate)
+  return {
+    decorationUrl: decorationFromAsset(decoration.asset),
+    nameplateUrl: nameplateFromAsset(nameplate.asset),
+  }
+}
+
 function cleanAccentColor(value: unknown): string | null {
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffff) {
     return `#${value.toString(16).padStart(6, '0')}`
@@ -68,6 +115,8 @@ export function sanitizeDiscordProfile(raw: unknown): DiscordProfile | null {
     avatarUrl: cleanDiscordImage(data.avatarUrl, 'avatars'),
     bannerUrl: cleanDiscordImage(data.bannerUrl, 'banners'),
     accentColor: cleanAccentColor(data.accentColor),
+    decorationUrl: cleanDecoration(data.decorationUrl),
+    nameplateUrl: cleanNameplate(data.nameplateUrl),
   }
 }
 
@@ -131,12 +180,17 @@ export function profileFromUser(user: User): DiscordProfile | null {
     cleanDiscordImage(pick('banner_url'), 'banners') ??
     imageFromHash('banners', discordId, pick('banner'), 512)
 
+  const collectibles = sources
+    .map((source) => collectibleUrls(source))
+    .find((urls) => urls.decorationUrl || urls.nameplateUrl)
   return sanitizeDiscordProfile({
     displayName,
     username: cleanText(pick('username', 'user_name', 'preferred_username'), 64),
     avatarUrl,
     bannerUrl,
     accentColor: cleanAccentColor(pick('accent_color', 'accentColor', 'banner_color')),
+    decorationUrl: collectibles?.decorationUrl ?? null,
+    nameplateUrl: collectibles?.nameplateUrl ?? null,
   })
 }
 
@@ -168,6 +222,7 @@ export async function fetchDiscordProfile(
         avatarUrl: imageFromHash('avatars', id, data.avatar, 256),
         bannerUrl: imageFromHash('banners', id, data.banner, 512),
         accentColor: cleanAccentColor(data.accent_color ?? data.banner_color),
+        ...collectibleUrls(data),
       })
     } catch {
       /* timeout ou rede: uma nova tentativa antes de desistir;
@@ -190,6 +245,8 @@ export function mergeProfiles(
     avatarUrl: fresh.avatarUrl ?? base.avatarUrl,
     bannerUrl: fresh.bannerUrl ?? base.bannerUrl,
     accentColor: fresh.accentColor ?? base.accentColor,
+    decorationUrl: fresh.decorationUrl ?? base.decorationUrl,
+    nameplateUrl: fresh.nameplateUrl ?? base.nameplateUrl,
   }
 }
 
