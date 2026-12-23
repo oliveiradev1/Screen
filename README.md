@@ -1,6 +1,6 @@
 # Screen
 
-Transmissão privada de tela e áudio para até quatro pessoas, direto do navegador.
+Transmissão privada de tela e áudio para até quatro pessoas, direto do navegador ou pelo app para Windows.
 
 Abrir. Criar sala. Compartilhar o link. Transmitir. Assistir.
 
@@ -18,7 +18,7 @@ Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo ass
 - **QR code**: convite da sala gerado no navegador, sem mandar o link para servidor nenhum.
 - **Expulsar por votação**: acima de duas pessoas, a sala pode votar para remover alguém.
 - **Picture-in-picture** da tela transmitida e lista curta de quem entrou e saiu.
-- **App para Windows**: o botão "Baixar o app" baixa o instalador direto da release mais recente. App nativo leve (Tauri/Rust), sem a barra de compartilhamento do navegador, com login Discord pelo navegador padrão, bandeja do Windows e atualização automática assinada. Só Windows: no celular e em outros sistemas, o Screen funciona pelo site.
+- **App para Windows**: o botão "Baixar o app" baixa o instalador direto da release mais recente. App nativo leve (Tauri/Rust), sem a barra de compartilhamento do navegador, com home simples, salas recentes, login Discord pelo navegador padrão, barra de título própria, janela que lembra tamanho e posição, bandeja do Windows, configurações (fechar para a bandeja, iniciar com o Windows, idioma e atualizações), animação de boas-vindas e atualização automática assinada. As salas são as mesmas do site: quem está no app e quem está no navegador entram juntos. Só Windows: no celular e em outros sistemas, o Screen funciona pelo site.
 - **Português e inglês**: botão EN/PT no topo.
 
 ## Como funciona
@@ -27,7 +27,7 @@ Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo ass
 - O Supabase cuida apenas da **sinalização**: presença na sala e a troca de SDP/ICE para os navegadores se encontrarem.
 - Cada sala tem um código aleatório de 16 símbolos (cerca de 80 bits) e **limite rígido de 4 pessoas**, aplicado no banco de dados.
 - Quem sai da sala some dela em segundos; salas vazias são apagadas. Não há histórico.
-- **Login com Discord é opcional.** Quem entra só com nick usa o Screen igual. Quem conecta o Discord tem avatar, banner e nome de exibição mostrados ao clicar no nome na lista de pessoas. O perfil viaja só na presença efêmera da sala: não é gravado em tabela nenhuma e some quando a pessoa sai. O token do Discord nunca é enviado aos outros participantes.
+- **Login com Discord é opcional.** Quem entra só com nick usa o Screen igual. Quem conecta o Discord tem avatar, banner, nome de exibição, decoração do avatar e barrinha do nome mostrados na sala e ao clicar no nome na lista de pessoas, no site e no app. O perfil viaja só na presença efêmera da sala: não é gravado em tabela nenhuma e some quando a pessoa sai. O token do Discord nunca é enviado aos outros participantes.
 
 ## Qualidade
 
@@ -93,7 +93,7 @@ Para ligar de verdade, uma vez só:
 5. No Supabase, em **Authentication > Sign In / Providers > Discord**, ligue **Discord Enabled**, cole Client ID e Client Secret e salve. O secret fica só no Supabase: nunca no frontend, em variável `VITE_`, em print ou em chat.
 6. No Supabase, em **Authentication > URL Configuration**, cadastre para onde o login pode voltar:
    - **Site URL:** `https://usescreen.vercel.app`
-   - **Redirect URLs:** `https://usescreen.vercel.app/**` e, para desenvolvimento local, `http://localhost:5173/**`
+   - **Redirect URLs:** `https://usescreen.vercel.app/**`, `screen://auth` (retorno do login no app para Windows) e, para desenvolvimento local, `http://localhost:5173/**`
 7. Abra o site, clique em **Entrar com Discord** e autorize. O nick vem preenchido com o nome do Discord e pode ser trocado antes de entrar na sala. Na home, **Usar só nick** desconecta o Discord sem apagar sala de ninguém.
 
 Observações honestas:
@@ -152,7 +152,7 @@ npm run lint    # oxlint
 npm test        # validação de sinalização, estabilidade e assinatura
 ```
 
-Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociação WebRTC (negociação perfeita, com troca de transmissor sem derrubar a conexão); `src/lib/` tem validação de sinalização (`signal.ts`), identidade assinada (`identity.ts`), estabilidade (`stability.ts`) e perfil do Discord (`discord.ts`); `src/components/` tem a página inicial, a sala e a página "Como funciona" (`/sobre`); `api/turn.js` gera as credenciais do relay; `supabase/setup.sql` é todo o backend, incluindo as migrations incrementais em `supabase/` para quem já tinha uma instalação anterior.
+Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociação WebRTC (negociação perfeita, com troca de transmissor sem derrubar a conexão); `src/lib/` tem validação de sinalização (`signal.ts`), identidade assinada (`identity.ts`), estabilidade (`stability.ts`) e perfil do Discord (`discord.ts`); `src/components/` tem a página inicial, a sala, a página "Como funciona" (`/sobre`), a página de status (`/status`), as configurações e a animação de boas-vindas do app; `src/lib/desktop.ts` concentra o que é só do app e `src-tauri/` é o app para Windows (Tauri/Rust), compilado pelo GitHub Actions; `api/turn.js` gera as credenciais do relay; `supabase/setup.sql` é todo o backend, incluindo as migrations incrementais em `supabase/` para quem já tinha uma instalação anterior.
 
 ## Segurança
 

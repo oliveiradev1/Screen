@@ -2102,3 +2102,20 @@ button.person:hover {
 @media (prefers-reduced-motion: reduce) {
   .welcome-phoenix, .wing-left, .wing-right, .welcome-ember { animation: none; }
 }
+
+/* Fenix de particulas das boas-vindas */
+.welcome { animation: welcome-out 0.55s ease 3.85s both; }
+.welcome-center { gap: 0; animation: welcome-exit 0.55s ease 3.85s both; }
+.welcome-phoenix-img {
+  width: min(430px, 82vw); height: auto; margin-bottom: -34px;
+  mix-blend-mode: screen;
+  animation: phoenix-rise 0.9s ease both;
+}
+@keyframes phoenix-rise {
+  from { transform: translateY(38px) scale(0.88); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.welcome-center h1 { animation: welcome-title 0.75s ease 1.35s both; }
+@media (prefers-reduced-motion: reduce) {
+  .welcome-phoenix-img { animation: none; }
+}
