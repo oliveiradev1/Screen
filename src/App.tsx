@@ -3,7 +3,7 @@ import { About } from './components/About'
 import { Legal } from './components/Legal'
 import { Bell, Download } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
-import { interceptExternalLinks, isDesktopApp, listenDeepLinks } from './lib/desktop'
+import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks } from './lib/desktop'
 import { Home } from './components/Home'
 import { Room } from './components/Room'
 import {
@@ -112,6 +112,8 @@ export default function App() {
     () => isDesktopApp || window.matchMedia('(display-mode: standalone)').matches,
   )
   const [installHint, setInstallHint] = useState(false)
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null)
+  const [updating, setUpdating] = useState(false)
   const [lang, setLang] = useState<Lang>(initialLang)
   useEffect(() => {
     document.title =
@@ -129,6 +131,9 @@ export default function App() {
   }
 
   useEffect(() => interceptExternalLinks(), [])
+  useEffect(() => {
+    void checkForUpdate().then(setUpdateVersion)
+  }, [])
 
   useEffect(() => {
     function onPrompt(event: Event) {
@@ -285,6 +290,24 @@ export default function App() {
           SCREEN
         </button>
         <div className="topbar-status">
+          {updateVersion && (
+            <button
+              type="button"
+              className="install-btn"
+              disabled={updating}
+              onClick={() => {
+                setUpdating(true)
+                void installUpdate().then((ok) => {
+                  if (!ok) setUpdating(false)
+                })
+              }}
+            >
+              <Download size={16} aria-hidden="true" />
+              {updating
+                ? L('Atualizando...', 'Updating...')
+                : L(`Atualizar para ${updateVersion}`, `Update to ${updateVersion}`)}
+            </button>
+          )}
           {!installed && (
             <button type="button" className="install-btn" onClick={() => void install()}>
               <Download size={15} aria-hidden />

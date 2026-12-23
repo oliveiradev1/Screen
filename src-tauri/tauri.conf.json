@@ -49,7 +49,8 @@
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       }
-    }
+    },
+    "createUpdaterArtifacts": true
   },
   "plugins": {
     "deep-link": {
@@ -57,6 +58,15 @@
         "schemes": [
           "screen"
         ]
+      }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVBQzM2NzgyNjM3RkUwQzIKUldUQzRIOWpnbWZEV2hPL05KZzVpMXA4K2kvTWVERjMwTll2MHh1Z3F6QmJnZ3VHZG9PSGFpZlMK",
+      "endpoints": [
+        "https://github.com/oliveiradev1/Screen/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

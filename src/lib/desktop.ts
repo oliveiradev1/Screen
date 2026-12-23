@@ -52,3 +52,32 @@ export async function listenDeepLinks(
   const unlisten = await onOpenUrl(handle)
   return unlisten
 }
+
+/* Atualizacao automatica: o app consulta a release mais recente no
+   GitHub, baixa o instalador novo, confere a assinatura e reinicia.
+   A chave publica fica no tauri.conf.json; a privada, so no CI. */
+export async function checkForUpdate(): Promise<string | null> {
+  if (!isDesktopApp) return null
+  try {
+    const { check } = await import('@tauri-apps/plugin-updater')
+    const update = await check()
+    return update ? update.version : null
+  } catch {
+    return null
+  }
+}
+
+export async function installUpdate(): Promise<boolean> {
+  if (!isDesktopApp) return false
+  try {
+    const { check } = await import('@tauri-apps/plugin-updater')
+    const update = await check()
+    if (!update) return false
+    await update.downloadAndInstall()
+    const { relaunch } = await import('@tauri-apps/plugin-process')
+    await relaunch()
+    return true
+  } catch {
+    return false
+  }
+}
