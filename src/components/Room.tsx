@@ -603,6 +603,9 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                   onClick={() => setSelectedProfile('self')}
                   aria-label={`Ver seu perfil`}
                 >
+                  {discordProfile?.nameplateUrl && (
+                    <video className="person-nameplate" src={discordProfile.nameplateUrl} autoPlay muted loop playsInline aria-hidden />
+                  )}
                   {discordProfile?.avatarUrl ? (
                     <img
                       className="avatar"
@@ -616,10 +619,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     <span className={`dot${room.localLive ? ' live' : ' on'}`} />
                   )}
                   <span className="who">
-                    {discordProfile?.nameplateUrl && (
-                      <video className="nameplate-video" src={discordProfile.nameplateUrl} autoPlay muted loop playsInline aria-hidden />
-                    )}
-                    <span>{nick} ({L('você', 'you')})</span>
+<span>{nick} ({L('você', 'you')})</span>
                   </span>
                   <span className="hud">{room.localLive ? L('Ao vivo', 'Live') : L('Na sala', 'In the room')}</span>
                 </button>
@@ -632,6 +632,9 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     onClick={() => setSelectedProfile(p.id)}
                     aria-label={`Ver perfil de ${p.nick}`}
                   >
+                    {p.profile?.nameplateUrl && (
+                      <video className="person-nameplate" src={p.profile.nameplateUrl} autoPlay muted loop playsInline aria-hidden />
+                    )}
                     {p.profile?.avatarUrl ? (
                       <img
                         className="avatar"
@@ -645,10 +648,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                       <span className={`dot${p.live ? ' live' : ' on'}`} />
                     )}
                     <span className="who">
-                      {p.profile?.nameplateUrl && (
-                        <video className="nameplate-video" src={p.profile.nameplateUrl} autoPlay muted loop playsInline aria-hidden />
-                      )}
-                      <span>{p.nick}</span>
+<span>{p.nick}</span>
                     </span>
                     <span className="hud">{p.live ? L('Ao vivo', 'Live') : L('Na sala', 'In the room')}</span>
                   </button>

@@ -248,7 +248,16 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
             <span aria-hidden>·</span>
             <a href="https://usescreen.vercel.app/termos" target="_blank" rel="noreferrer">{L('Termos', 'Terms')}</a>
             <span aria-hidden>·</span>
-            <a href="https://usescreen.vercel.app/status" target="_blank" rel="noreferrer">Status</a>
+            <a
+              href="/status"
+              onClick={(event) => {
+                event.preventDefault()
+                window.history.pushState(null, '', '/status')
+                window.dispatchEvent(new PopStateEvent('popstate'))
+              }}
+            >
+              Status
+            </a>
             <span aria-hidden>·</span>
             <a href="https://github.com/oliveiradev1/Screen" target="_blank" rel="noreferrer">GitHub</a>
           </nav>
