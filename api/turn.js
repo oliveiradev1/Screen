@@ -70,8 +70,25 @@ function sanitizeIceServers(raw) {
   return servers.length > 0 ? servers : null
 }
 
+const APP_ORIGINS = new Set([
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'tauri://localhost',
+])
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
+  const origin = req.headers.origin
+  if (APP_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+    res.setHeader('Vary', 'Origin')
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(APP_ORIGINS.has(origin) ? 204 : 403).end()
+    return
+  }
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'method_not_allowed' })
     return

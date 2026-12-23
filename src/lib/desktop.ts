@@ -1,0 +1,54 @@
+/* Ponte com o app desktop (Tauri). No navegador tudo aqui vira
+   comportamento comum da web; nada disso roda fora do app. */
+
+export const isDesktopApp =
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+/* Origem publica: links de convite e a API de TURN precisam apontar
+   para o site, porque dentro do app a origem e local. */
+export const publicOrigin = isDesktopApp
+  ? 'https://usescreen.vercel.app'
+  : window.location.origin
+
+export async function openExternal(url: string): Promise<void> {
+  if (!isDesktopApp) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
+  const { openUrl } = await import('@tauri-apps/plugin-opener')
+  await openUrl(url)
+}
+
+/* Links externos abrem no navegador padrao, nunca dentro da janela
+   do app (senao a sala some atras de uma pagina sem volta). */
+export function interceptExternalLinks(): () => void {
+  if (!isDesktopApp) return () => {}
+  function onClick(event: MouseEvent) {
+    const anchor = (event.target as HTMLElement).closest('a')
+    if (!anchor) return
+    const href = anchor.getAttribute('href') ?? ''
+    if (/^https?:\/\//.test(href) && !href.startsWith(publicOrigin)) {
+      event.preventDefault()
+      void openExternal(href)
+    }
+  }
+  document.addEventListener('click', onClick)
+  return () => document.removeEventListener('click', onClick)
+}
+
+/* screen://s/CODIGO abre a sala direto no app. */
+export async function listenDeepLinks(
+  onRoomCode: (code: string) => void,
+): Promise<() => void> {
+  if (!isDesktopApp) return () => {}
+  const { getCurrent, onOpenUrl } = await import('@tauri-apps/plugin-deep-link')
+  const handle = (urls: string[] | null) => {
+    for (const raw of urls ?? []) {
+      const match = raw.match(/^screen:\/\/s\/([A-Za-z0-9-]+)/)
+      if (match) onRoomCode(match[1])
+    }
+  }
+  handle(await getCurrent())
+  const unlisten = await onOpenUrl(handle)
+  return unlisten
+}

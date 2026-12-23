@@ -1,3 +1,4 @@
+import { publicOrigin } from './desktop'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
@@ -85,7 +86,7 @@ export async function fetchIceServers(code: string): Promise<RTCIceServer[]> {
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (!token) return stunServers()
-    const res = await fetch('/api/turn', {
+    const res = await fetch(`${publicOrigin}/api/turn`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

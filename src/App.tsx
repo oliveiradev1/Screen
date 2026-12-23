@@ -3,6 +3,7 @@ import { About } from './components/About'
 import { Legal } from './components/Legal'
 import { Bell, Download } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
+import { interceptExternalLinks, isDesktopApp, listenDeepLinks } from './lib/desktop'
 import { Home } from './components/Home'
 import { Room } from './components/Room'
 import {
@@ -108,7 +109,7 @@ interface InstallPromptEvent extends Event {
 export default function App() {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
   const [installed, setInstalled] = useState(
-    () => window.matchMedia('(display-mode: standalone)').matches,
+    () => isDesktopApp || window.matchMedia('(display-mode: standalone)').matches,
   )
   const [installHint, setInstallHint] = useState(false)
   const [lang, setLang] = useState<Lang>(initialLang)
@@ -126,6 +127,8 @@ export default function App() {
     document.documentElement.lang = next === 'pt' ? 'pt-BR' : 'en'
     window.location.reload()
   }
+
+  useEffect(() => interceptExternalLinks(), [])
 
   useEffect(() => {
     function onPrompt(event: Event) {
@@ -157,6 +160,19 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(restoredSession)
   const [initialCode, setInitialCode] = useState(codeFromPath)
   const [initialError, setInitialError] = useState(invalidLinkError)
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    void listenDeepLinks((raw) => {
+      const code = normalizeRoomCode(raw)
+      if (isValidRoomCode(code)) {
+        window.history.pushState(null, '', `/s/${code}`)
+        setSession(null)
+        setInitialCode(code)
+        setInitialError(null)
+      }
+    }).then((fn) => { stop = fn })
+    return () => stop?.()
+  }, [])
   const [about, setAbout] = useState(() => window.location.pathname === '/sobre')
   const [legal, setLegal] = useState<'privacidade' | 'termos' | null>(() =>
     window.location.pathname === '/privacidade'

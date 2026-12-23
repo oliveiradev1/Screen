@@ -32,3 +32,5 @@ dist-ssr
 
 # Imagem de compartilhamento gerada no build
 public/og-v3.jpg
+src-tauri/target/
+src-tauri/gen/

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { publicOrigin } from '../lib/desktop'
 import {
   Check,
   Copy,
@@ -217,7 +218,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
 
   async function copy(kind: 'link' | 'code') {
     const text =
-      kind === 'link' ? `${window.location.origin}/s/${code}` : code
+      kind === 'link' ? `${publicOrigin}/s/${code}` : code
     try {
       await navigator.clipboard.writeText(text)
       setCopied(kind)
@@ -940,7 +941,7 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
             <p className="qr-title">{L('Convite da sala', 'Room invite')}</p>
             <div className="qr-box">
               <QRCodeSVG
-                value={`${window.location.origin}/s/${code}`}
+                value={`${publicOrigin}/s/${code}`}
                 size={220}
                 marginSize={4}
               />
