@@ -1674,3 +1674,47 @@ button.person:hover {
 }
 .titlebar-controls button:hover { background: var(--panel); color: var(--ink); }
 .titlebar-controls .titlebar-close:hover { background: #c42b1c; color: #fff; }
+
+/* ===== Design: home do app em Bricolage, resto animado no atual =====
+   Escolha do Oliveira entre 3 mockups: direcao 2 na home do app
+   (titulos Bricolage Grotesque, cantos redondos, pilulas) e direcao 1
+   no site e na sala (identidade atual + movimento curto). */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes live-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 74, 45, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(255, 74, 45, 0); }
+}
+.btn, .app-recent, .person, .thumb { transition: background 0.18s, color 0.18s, border-color 0.18s, transform 0.18s; }
+.dot.live { animation: live-pulse 1.6s ease-in-out infinite; border-radius: 50%; }
+.home-intro > *, .app-home-box > * { animation: rise-in 0.55s both; }
+.home-intro > *:nth-child(2), .app-home-box > *:nth-child(2) { animation-delay: 0.07s; }
+.home-intro > *:nth-child(3), .app-home-box > *:nth-child(3) { animation-delay: 0.14s; }
+.home-intro > *:nth-child(4), .app-home-box > *:nth-child(4) { animation-delay: 0.21s; }
+.app-home-box > *:nth-child(5) { animation-delay: 0.28s; }
+.app-home-box > *:nth-child(6) { animation-delay: 0.35s; }
+.app-home-box > *:nth-child(7) { animation-delay: 0.42s; }
+.stage, .person, .thumb { animation: rise-in 0.4s both; }
+
+/* Home do app: Bricolage nos titulos, redondo e amigavel */
+.app-home { background: #0d0c0b; }
+.app-home-kicker { color: #ff8a70; }
+.app-home-box h1 {
+  font-family: 'Bricolage Grotesque', var(--sans);
+  font-size: 44px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+.app-home .btn { border-radius: 999px; }
+.app-home .app-create:hover:not(:disabled) { background: var(--live); border-color: var(--live); color: #fff; }
+.app-home input { border-radius: 12px; }
+.app-join input { border-radius: 12px; }
+.app-recent { border-radius: 12px; }
+.app-recent:hover { border-color: var(--muted); transform: translateY(-1px); }
+.app-home-links a { transition: color 0.18s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .home-intro > *, .app-home-box > *, .stage, .person, .thumb, .dot.live { animation: none; }
+}
