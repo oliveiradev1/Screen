@@ -151,51 +151,52 @@ export function Status({ onBack }: Props) {
           ? L('Fora do ar', 'Down')
           : L('Verificando', 'Checking')
 
+  const bannerState = anyDown ? 'down' : allOk ? 'ok' : checks.some((c) => c.state === 'warn') ? 'warn' : 'checking'
   return (
-    <main className="about">
+    <main className="status-page">
       <button type="button" className="about-back" onClick={onBack}>
         <ArrowLeft size={16} aria-hidden />
         {L('Voltar', 'Back')}
       </button>
-      <section className="about-head">
-        <div className="section-label">
-          <span className="num">01/</span>
-          <span className="hud">Status</span>
+      <header className="status-head">
+        <span className="status-logo" aria-hidden>
+          <svg viewBox="0 0 64 64">
+            <path d="M10 22V10h12M42 10h12v12M54 42v12H42M22 54H10V42" fill="none" stroke="currentColor" strokeWidth="6" />
+            <circle cx="32" cy="32" r="7" fill="#ff4a2d" />
+          </svg>
+        </span>
+        <div>
+          <h1>Screen Status</h1>
+          <p>{L('Estado dos serviços, testado de verdade a cada 30 segundos.', 'Service status, really tested every 30 seconds.')}</p>
         </div>
-        <h1>
-          {anyDown
-            ? L('Algo está fora do ar.', 'Something is down.')
-            : allOk
-              ? L('Tudo funcionando.', 'All systems operational.')
+      </header>
+      <div className={`status-banner ${bannerState}`} role="status">
+        {anyDown
+          ? L('Algo está fora do ar', 'Something is down')
+          : allOk
+            ? L('Todos os sistemas funcionando', 'All systems operational')
+            : bannerState === 'warn'
+              ? L('Funcionando com ressalvas', 'Partially degraded')
               : L('Verificando os serviços…', 'Checking services…')}
-        </h1>
-        <p className="lede">
-          {L(
-            'Cada linha abaixo é testada de verdade, agora, do seu navegador. Atualiza sozinho a cada 30 segundos.',
-            'Each line below is really tested, right now, from your browser. Refreshes every 30 seconds.',
-          )}
+      </div>
+      <ul className="status-list">
+        {checks.map((check) => (
+          <li key={check.id} className="status-row">
+            <div className="status-who">
+              <strong>{check.name}</strong>
+              <span>{check.detail}</span>
+            </div>
+            <span className="status-ms">{check.ms !== null ? `${check.ms} ms` : ''}</span>
+            <span className={`status-label ${check.state}`}>{label(check.state)}</span>
+          </li>
+        ))}
+      </ul>
+      {checkedAt && (
+        <p className="hint status-foot">
+          {L('Última verificação', 'Last checked')}: {checkedAt.toLocaleTimeString()} ·{' '}
+          {L('cada linha é testada do seu navegador, sem selo inventado', 'each line is tested from your browser, no invented badges')}
         </p>
-      </section>
-      <section className="about-block">
-        <ul className="status-list">
-          {checks.map((check) => (
-            <li key={check.id} className="status-row">
-              <span className={`status-dot ${check.state}`} aria-hidden />
-              <div className="status-who">
-                <strong>{check.name}</strong>
-                <span>{check.detail}</span>
-              </div>
-              <span className="status-ms">{check.ms !== null ? `${check.ms} ms` : ''}</span>
-              <span className={`status-label ${check.state}`}>{label(check.state)}</span>
-            </li>
-          ))}
-        </ul>
-        {checkedAt && (
-          <p className="hint">
-            {L('Última verificação', 'Last checked')}: {checkedAt.toLocaleTimeString()}
-          </p>
-        )}
-      </section>
+      )}
     </main>
   )
 }

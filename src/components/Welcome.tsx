@@ -10,7 +10,7 @@ interface Props {
    sozinha, e qualquer clique pula. */
 export function Welcome({ onDone }: Props) {
   useEffect(() => {
-    const timer = window.setTimeout(onDone, 3400)
+    const timer = window.setTimeout(onDone, 3600)
     return () => window.clearTimeout(timer)
   }, [onDone])
 
@@ -21,13 +21,7 @@ export function Welcome({ onDone }: Props) {
       onClick={onDone}
       aria-label={L('Bem-vindo ao Screen', 'Welcome to Screen')}
     >
-      <div className="welcome-glow" aria-hidden />
-      <svg className="welcome-corners" viewBox="0 0 320 220" aria-hidden>
-        <path d="M70 30H30v40" />
-        <path d="M250 30h40v40" />
-        <path d="M290 150v40h-40" />
-        <path d="M70 190H30v-40" />
-      </svg>
+      <div className="welcome-veil" aria-hidden /><div className="welcome-flames" aria-hidden />
       <div className="welcome-center">
         <span className="welcome-mark" aria-hidden>
           <svg viewBox="0 0 64 64">
@@ -41,9 +35,9 @@ export function Welcome({ onDone }: Props) {
           </svg>
         </span>
         <h1>
-          {L('Bem-vindo ao', 'Welcome to')} <strong>Screen</strong>
+          <span>{L('Bem-vindo ao', 'Welcome to')}</span>
+          <strong>Screen</strong>
         </h1>
-        <p>{L('Sua tela, direto para a outra pessoa.', 'Your screen, straight to the other person.')}</p>
       </div>
     </div>
   )

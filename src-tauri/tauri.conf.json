@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https://cdn.discordapp.com https://i.ytimg.com; media-src 'self' blob: mediastream: https://cdn.discordapp.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://usescreen.vercel.app https://discord.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'"
+      "csp": "default-src 'self'; script-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https://cdn.discordapp.com https://i.ytimg.com; media-src 'self' blob: mediastream: https://cdn.discordapp.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://usescreen.vercel.app https://discord.com https://api.github.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {
