@@ -14,6 +14,7 @@ import {
 } from '../lib/screen'
 
 import { L as LT, type Lang } from '../lib/i18n'
+import { isDesktopApp } from '../lib/desktop'
 
 interface Props {
   lang: Lang
@@ -24,6 +25,29 @@ interface Props {
 }
 
 const LOGIN_PENDING_KEY = 'screen:discord-login-pending'
+
+export function rememberRoom(code: string) {
+  try {
+    const raw = localStorage.getItem('screen:recent-rooms')
+    const list: string[] = raw ? JSON.parse(raw) : []
+    const next = [code, ...list.filter((c) => c !== code)].slice(0, 5)
+    localStorage.setItem('screen:recent-rooms', JSON.stringify(next))
+  } catch {
+    /* recentes sao conveniencia */
+  }
+}
+
+function recentRooms(): string[] {
+  try {
+    const raw = localStorage.getItem('screen:recent-rooms')
+    const list: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(list)
+      ? list.filter((c): c is string => typeof c === 'string' && isValidRoomCode(c))
+      : []
+  } catch {
+    return []
+  }
+}
 
 function oauthErrorFromUrl(): string | null {
   try {
@@ -145,6 +169,81 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
       return
     }
     onEnter(normalized, cleanNick, 'join')
+  }
+
+  if (isDesktopApp) {
+    const recents = recentRooms()
+    return (
+      <main className="app-home">
+        <div className="app-home-box">
+          <p className="app-home-kicker">{L('Transmissão privada · até 4 pessoas', 'Private streaming · up to 4 people')}</p>
+          <h1>{L('Pronto pra transmitir?', 'Ready to stream?')}</h1>
+          <div className="field">
+            <label className="hud" htmlFor="app-nick">Nick</label>
+            <div className="nick-row">
+              <input
+                id="app-nick"
+                value={nick}
+                onChange={(e) => setTypedNick(e.target.value)}
+                placeholder={L('Ex.: Oli', 'E.g. Oli')}
+                maxLength={24}
+                autoComplete="nickname"
+              />
+              {!discordProfile && (
+                <button type="button" className="btn ghost discord-btn" onClick={() => void loginDiscord()} disabled={!isConfigured || discordBusy}>
+                  {discordBusy ? L('Abrindo…', 'Opening…') : 'Discord'}
+                </button>
+              )}
+            </div>
+            {discordProfile && (
+              <p className="hint">{L('Discord conectado como', 'Discord connected as')} {discordProfile.displayName}</p>
+            )}
+          </div>
+          <button type="button" className="btn wide app-create" onClick={createRoom} disabled={!isConfigured}>
+            <MonitorUp size={18} aria-hidden />
+            {L('Criar sala', 'Create room')}
+          </button>
+          <form className="app-join" onSubmit={joinRoom}>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="XXXX-XXXX-XXXX-XXXX"
+              aria-label={L('Código da sala', 'Room code')}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="submit" className="btn ghost" disabled={!isConfigured}>
+              {L('Entrar', 'Join')}
+              <ArrowRight size={16} aria-hidden />
+            </button>
+          </form>
+          {recents.length > 0 && (
+            <div className="app-recents">
+              <span className="hud">{L('Salas recentes', 'Recent rooms')}</span>
+              {recents.map((recent) => (
+                <button
+                  key={recent}
+                  type="button"
+                  className="app-recent"
+                  onClick={() => {
+                    if (requireNick()) onEnter(recent, cleanNick, 'join')
+                  }}
+                >
+                  <span>{recent}</span>
+                  <ArrowRight size={15} aria-hidden />
+                </button>
+              ))}
+            </div>
+          )}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <nav className="app-home-links" aria-label="Links">
+            <a href="/sobre">{L('Como funciona', 'How it works')}</a>
+            <a href="/privacidade">{L('Privacidade', 'Privacy')}</a>
+            <a href="/termos">{L('Termos', 'Terms')}</a>
+          </nav>
+        </div>
+      </main>
+    )
   }
 
   return (

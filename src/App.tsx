@@ -4,7 +4,7 @@ import { Legal } from './components/Legal'
 import { Bell, Download } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
 import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks } from './lib/desktop'
-import { Home } from './components/Home'
+import { Home, rememberRoom } from './components/Home'
 import { Room } from './components/Room'
 import {
   fetchDiscordProfile,
@@ -247,6 +247,7 @@ export default function App() {
   const enter = useCallback((code: string, nick: string, mode: 'create' | 'join') => {
     sessionSet(`screen:joined:${code}`, nick)
     sessionSet(`screen:mode:${code}`, mode)
+    rememberRoom(code)
     window.history.pushState(null, '', `/s/${code}`)
     setSession({ code, nick, mode })
   }, [])

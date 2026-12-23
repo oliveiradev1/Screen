@@ -1572,3 +1572,66 @@ button.person:hover {
   .stats dd { font-size: 14px; }
   .rail-foot { padding: 10px 16px; }
 }
+
+/* Home do app desktop: uma coluna, sem a parte de apresentacao do site */
+.app-home {
+  min-height: calc(100vh - 57px);
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+}
+.app-home-box {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.app-home-kicker {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.app-home-box h1 {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+.app-create { padding: 16px; font-size: 16px; }
+.app-join { display: flex; gap: 10px; }
+.app-join input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+.app-recents { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.app-recent {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 13px;
+  cursor: pointer;
+}
+.app-recent:hover { border-color: var(--muted); }
+.app-home-links {
+  display: flex;
+  gap: 18px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.app-home-links a { color: var(--muted); text-decoration: none; }
+.app-home-links a:hover { color: var(--ink); }
