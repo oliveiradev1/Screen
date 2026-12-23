@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { About } from './components/About'
 import { Legal } from './components/Legal'
+import { Status } from './components/Status'
 import { Bell, ChevronLeft, ChevronRight, Download, Minus, Square, X } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
 import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks, windowAction } from './lib/desktop'
@@ -163,6 +164,7 @@ export default function App() {
     return () => stop?.()
   }, [])
   const [about, setAbout] = useState(() => window.location.pathname === '/sobre')
+  const [statusPage, setStatusPage] = useState(() => window.location.pathname === '/status')
   const [legal, setLegal] = useState<'privacidade' | 'termos' | null>(() =>
     window.location.pathname === '/privacidade'
       ? 'privacidade'
@@ -245,6 +247,7 @@ export default function App() {
     setInitialCode('')
     setInitialError(null)
     setAbout(false)
+    setStatusPage(false)
     setLegal(null)
     setSession(null)
   }, [session])
@@ -255,6 +258,7 @@ export default function App() {
       setInitialCode(codeFromPath())
       setInitialError(invalidLinkError())
       setAbout(window.location.pathname === '/sobre')
+      setStatusPage(window.location.pathname === '/status')
       setLegal(
         window.location.pathname === '/privacidade'
           ? 'privacidade'
@@ -268,7 +272,7 @@ export default function App() {
   }, [])
 
   return (
-    <>
+    <div className={isDesktopApp ? 'desktop-app' : undefined}>
       {isDesktopApp ? (
         <header className="titlebar" data-tauri-drag-region>
           <div className="titlebar-nav">
@@ -397,6 +401,8 @@ export default function App() {
           discordProfile={discordProfile}
           onLeave={leave}
         />
+      ) : statusPage ? (
+        <Status onBack={leave} />
       ) : legal ? (
         <Legal page={legal} onBack={leave} />
       ) : about ? (
@@ -410,6 +416,6 @@ export default function App() {
           onEnter={enter}
         />
       )}
-    </>
+    </div>
   )
 }

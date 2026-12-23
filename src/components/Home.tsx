@@ -196,7 +196,12 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
               )}
             </div>
             {discordProfile && (
-              <p className="hint">{L('Discord conectado como', 'Discord connected as')} {discordProfile.displayName}</p>
+              <p className="hint app-discord-line">
+                {L('Discord conectado como', 'Discord connected as')} {discordProfile.displayName}
+                <button type="button" className="app-logout" onClick={() => void logoutDiscord()} disabled={discordBusy}>
+                  {L('Sair da conta', 'Sign out')}
+                </button>
+              </p>
             )}
           </div>
           <button type="button" className="btn wide app-create" onClick={createRoom} disabled={!isConfigured}>
@@ -238,8 +243,13 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
           {error && <p className="form-error" role="alert">{error}</p>}
           <nav className="app-home-links" aria-label="Links">
             <a href="https://usescreen.vercel.app/sobre" target="_blank" rel="noreferrer">{L('Como funciona', 'How it works')}</a>
+            <span aria-hidden>·</span>
             <a href="https://usescreen.vercel.app/privacidade" target="_blank" rel="noreferrer">{L('Privacidade', 'Privacy')}</a>
+            <span aria-hidden>·</span>
             <a href="https://usescreen.vercel.app/termos" target="_blank" rel="noreferrer">{L('Termos', 'Terms')}</a>
+            <span aria-hidden>·</span>
+            <a href="https://usescreen.vercel.app/status" target="_blank" rel="noreferrer">Status</a>
+            <span aria-hidden>·</span>
             <a href="https://github.com/oliveiradev1/Screen" target="_blank" rel="noreferrer">GitHub</a>
           </nav>
         </div>
@@ -435,6 +445,7 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
           <a href="/sobre">{L('Como funciona', 'How it works')}</a>
           <a href="/privacidade">{L('Privacidade', 'Privacy')}</a>
           <a href="/termos">{L('Termos', 'Terms')}</a>
+          <a href="/status">Status</a>
           <a
             href="https://github.com/oliveiradev1/Screen"
             target="_blank"
