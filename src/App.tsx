@@ -307,9 +307,6 @@ export default function App() {
               {updating ? L('Atualizando...', 'Updating...') : L(`Atualizar para ${updateVersion}`, `Update to ${updateVersion}`)}
             </button>
           )}
-          <button type="button" className="titlebar-lang" onClick={toggleLang} aria-label="Language">
-            {lang === 'pt' ? 'EN' : 'PT'}
-          </button>
           <button
             type="button"
             className="titlebar-bell"

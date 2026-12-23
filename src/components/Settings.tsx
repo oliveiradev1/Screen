@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Coffee, Settings as SettingsIcon, X } from 'lucide-react'
+import { Coffee, Download, Languages, RefreshCw, Settings as SettingsIcon, X } from 'lucide-react'
 import { L } from '../lib/i18n'
 import {
   autostartEnabled,
+  checkForUpdate,
   closeToTrayEnabled,
+  currentVersion,
+  installUpdate,
   openExternal,
   setAutostart,
   setCloseToTray,
 } from '../lib/desktop'
+import { initialLang } from '../lib/i18n'
 
 interface Props {
   onClose: () => void
@@ -39,12 +43,19 @@ function Toggle({
 /* Configuracoes do app em pop-up, no estilo do Discord: secoes a
    esquerda, opcoes a direita. So existe dentro do app desktop. */
 export function Settings({ onClose }: Props) {
-  const [section, setSection] = useState<'geral' | 'colabore'>('geral')
+  const [section, setSection] = useState<'geral' | 'idioma' | 'atualizacoes' | 'colabore'>('geral')
+  const [lang, setLang] = useState(initialLang)
+  const [version, setVersion] = useState<string | null>(null)
+  const [update, setUpdate] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState(false)
+  const [installing, setInstalling] = useState(false)
   const [tray, setTray] = useState(closeToTrayEnabled)
   const [autostart, setAutostartState] = useState(false)
 
   useEffect(() => {
     void autostartEnabled().then(setAutostartState)
+    void currentVersion().then(setVersion)
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose()
     }
@@ -67,6 +78,22 @@ export function Settings({ onClose }: Props) {
           </button>
           <button
             type="button"
+            className={section === 'idioma' ? 'on' : ''}
+            onClick={() => setSection('idioma')}
+          >
+            <Languages size={15} aria-hidden />
+            {L('Idioma', 'Language')}
+          </button>
+          <button
+            type="button"
+            className={section === 'atualizacoes' ? 'on' : ''}
+            onClick={() => setSection('atualizacoes')}
+          >
+            <RefreshCw size={15} aria-hidden />
+            {L('Atualizações', 'Updates')}
+          </button>
+          <button
+            type="button"
             className={section === 'colabore' ? 'on' : ''}
             onClick={() => setSection('colabore')}
           >
@@ -83,7 +110,7 @@ export function Settings({ onClose }: Props) {
           >
             <X size={17} aria-hidden />
           </button>
-          {section === 'geral' ? (
+          {section === 'geral' && (
             <>
               <h2>{L('Geral', 'General')}</h2>
               <div className="settings-row">
@@ -127,7 +154,85 @@ export function Settings({ onClose }: Props) {
                 />
               </div>
             </>
-          ) : (
+          )}
+          {section === 'idioma' && (
+            <>
+              <h2>{L('Idioma', 'Language')}</h2>
+              <p className="settings-text">
+                {L('Escolha o idioma que você quer que o Screen exiba.', 'Choose the language Screen should display.')}
+              </p>
+              {([
+                ['pt', 'Português do Brasil'],
+                ['en', 'English'],
+              ] as const).map(([value, name]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`settings-lang${lang === value ? ' on' : ''}`}
+                  onClick={() => {
+                    if (lang === value) return
+                    setLang(value)
+                    localStorage.setItem('screen:lang', value)
+                    window.location.reload()
+                  }}
+                >
+                  <span className="settings-radio" aria-hidden />
+                  {name}
+                </button>
+              ))}
+            </>
+          )}
+          {section === 'atualizacoes' && (
+            <>
+              <h2>{L('Atualizações', 'Updates')}</h2>
+              <div className="settings-row">
+                <div>
+                  <strong>Screen{version ? ` ${version}` : ''}</strong>
+                  <p>
+                    {update
+                      ? L(`Versão ${update} disponível. A atualização é conferida pela assinatura antes de instalar.`, `Version ${update} is available. The update signature is verified before installing.`)
+                      : checked
+                        ? L('Você já está na versão mais recente.', 'You are already on the latest version.')
+                        : L('O app também procura atualização sozinho ao abrir.', 'The app also checks for updates by itself on launch.')}
+                  </p>
+                </div>
+                {update ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={installing}
+                    onClick={() => {
+                      setInstalling(true)
+                      void installUpdate().then((ok) => {
+                        if (!ok) setInstalling(false)
+                      })
+                    }}
+                  >
+                    <Download size={15} aria-hidden />
+                    {installing ? L('Atualizando…', 'Updating…') : L(`Atualizar para ${update}`, `Update to ${update}`)}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={checking}
+                    onClick={() => {
+                      setChecking(true)
+                      void checkForUpdate().then((found) => {
+                        setUpdate(found)
+                        setChecked(true)
+                        setChecking(false)
+                      })
+                    }}
+                  >
+                    <RefreshCw size={15} aria-hidden />
+                    {checking ? L('Procurando…', 'Checking…') : L('Procurar atualização', 'Check for updates')}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {section === 'colabore' && (
             <>
               <h2>{L('Colabore', 'Support')}</h2>
               <p className="settings-text">

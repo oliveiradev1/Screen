@@ -146,3 +146,13 @@ export async function setAutostart(enabled: boolean): Promise<boolean> {
     return false
   }
 }
+
+export async function currentVersion(): Promise<string | null> {
+  if (!isDesktopApp) return null
+  try {
+    const { getVersion } = await import('@tauri-apps/api/app')
+    return await getVersion()
+  } catch {
+    return null
+  }
+}
