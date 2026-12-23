@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Coffee, Download, Languages, RefreshCw, Settings as SettingsIcon, X } from 'lucide-react'
+import { Coffee, Download, Languages, Play, RefreshCw, Settings as SettingsIcon, X } from 'lucide-react'
 import { L } from '../lib/i18n'
 import {
   autostartEnabled,
@@ -131,6 +131,25 @@ export function Settings({ onClose }: Props) {
                     void setCloseToTray(value)
                   }}
                 />
+              </div>
+              <div className="settings-row">
+                <div>
+                  <strong>{L('Animação de boas-vindas', 'Welcome animation')}</strong>
+                  <p>
+                    {L(
+                      'Reveja a abertura que aparece na primeira vez que o app abre.',
+                      'Replay the opening that plays the first time the app opens.',
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => window.dispatchEvent(new Event('screen:replay-welcome'))}
+                >
+                  <Play size={15} aria-hidden />
+                  {L('Rever', 'Replay')}
+                </button>
               </div>
               <div className="settings-row">
                 <div>

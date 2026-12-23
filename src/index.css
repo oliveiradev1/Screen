@@ -1892,3 +1892,59 @@ button.person:hover {
 .profile-nameplate > span { position: relative; }
 .people .who { position: relative; overflow: hidden; border-radius: 7px; padding: 3px 8px; margin-left: -8px; }
 .people .who > span { position: relative; }
+
+/* Animacao de boas-vindas do app */
+.welcome {
+  position: fixed; inset: 0; z-index: 80; overflow: hidden;
+  background: #080707; display: grid; place-items: center;
+  cursor: pointer; animation: welcome-out 0.5s ease 2.9s both;
+}
+@keyframes welcome-out { to { opacity: 0; visibility: hidden; } }
+.welcome-glow {
+  position: absolute; width: 70vmin; height: 70vmin; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 74, 45, 0.38), rgba(255, 74, 45, 0.1) 45%, transparent 70%);
+  animation: welcome-glow 2.6s ease both;
+}
+@keyframes welcome-glow {
+  from { transform: scale(0.35); opacity: 0; }
+  45% { opacity: 1; }
+  to { transform: scale(1.25); opacity: 0.75; }
+}
+.welcome-corners {
+  position: absolute; width: min(560px, 86vw); color: var(--ink);
+  fill: none; stroke: currentColor; stroke-width: 5;
+}
+.welcome-corners path {
+  stroke-dasharray: 90; stroke-dashoffset: 90;
+  animation: welcome-draw 0.9s ease 0.25s both;
+}
+@keyframes welcome-draw { to { stroke-dashoffset: 0; } }
+.welcome-center {
+  position: relative; text-align: center; padding: 20px;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+}
+.welcome-mark {
+  width: 92px; height: 92px; display: grid; place-items: center;
+  background: #121214; border: 1px solid var(--line); border-radius: 24px;
+  color: var(--ink); animation: welcome-pop 0.8s cubic-bezier(0.2, 1.4, 0.4, 1) 0.35s both;
+  box-shadow: 0 24px 70px rgba(255, 74, 45, 0.28);
+}
+.welcome-mark svg { width: 54px; height: 54px; }
+@keyframes welcome-pop {
+  from { transform: scale(0.4) translateY(26px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.welcome-center h1 {
+  margin: 6px 0 0; font-family: 'Bricolage Grotesque', var(--sans);
+  font-size: clamp(34px, 6vw, 52px); line-height: 1.02; letter-spacing: -0.01em;
+  animation: rise-in 0.7s ease 0.85s both;
+}
+.welcome-center h1 strong { color: var(--live); }
+.welcome-center p {
+  margin: 0; color: var(--muted); font-size: 15px;
+  animation: rise-in 0.7s ease 1.15s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome, .welcome-glow, .welcome-corners path, .welcome-mark,
+  .welcome-center h1, .welcome-center p { animation: none; }
+}

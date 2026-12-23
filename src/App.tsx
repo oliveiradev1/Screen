@@ -3,6 +3,7 @@ import { About } from './components/About'
 import { Legal } from './components/Legal'
 import { Status } from './components/Status'
 import { Settings } from './components/Settings'
+import { Welcome } from './components/Welcome'
 import { Bell, ChevronLeft, ChevronRight, Download, Minus, Settings as SettingsIcon, Square, X } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
 import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks, syncDesktopSettings, windowAction } from './lib/desktop'
@@ -108,6 +109,17 @@ export default function App() {
   const isWindows = /windows/i.test(navigator.userAgent)
   const [updateVersion, setUpdateVersion] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [welcome, setWelcome] = useState(
+    () => isDesktopApp && !localStorage.getItem('screen:welcomed'),
+  )
+  useEffect(() => {
+    function replay() {
+      setSettingsOpen(false)
+      setWelcome(true)
+    }
+    window.addEventListener('screen:replay-welcome', replay)
+    return () => window.removeEventListener('screen:replay-welcome', replay)
+  }, [])
   const [updating, setUpdating] = useState(false)
   const [lang, setLang] = useState<Lang>(initialLang)
   useEffect(() => {
@@ -402,6 +414,14 @@ export default function App() {
       )}
 
       {settingsOpen && isDesktopApp && <Settings onClose={() => setSettingsOpen(false)} />}
+      {welcome && (
+        <Welcome
+          onDone={() => {
+            localStorage.setItem('screen:welcomed', '1')
+            setWelcome(false)
+          }}
+        />
+      )}
       {session ? (
         <Room
           key={session.code}
