@@ -6,7 +6,7 @@ interface Props {
   onBack: () => void
 }
 
-const UPDATED = '17 de dezembro de 2026'
+const UPDATED = '23 de dezembro de 2026'
 
 export function Legal({ page, onBack }: Props) {
   return (
@@ -18,7 +18,7 @@ export function Legal({ page, onBack }: Props) {
 
       {page === 'privacidade' ? <Privacy /> : <Terms />}
 
-      <p className="hint">{L('Última atualização', 'Last updated')}: {L(UPDATED, 'December 17, 2026')}.</p>
+      <p className="hint">{L('Última atualização', 'Last updated')}: {L(UPDATED, 'December 23, 2026')}.</p>
     </main>
   )
 }
@@ -60,6 +60,9 @@ function Privacy() {
           </li>
           <li>
 {L(`<strong>Preferências no seu navegador.</strong> Nick, qualidade e largura do painel ficam salvos localmente no seu aparelho. Não são cookies de rastreamento e você pode apagar limpando os dados do site.`, `Preferences in your browser. Nick, quality and panel width are saved locally on your device. They are not tracking cookies and you can erase them by clearing site data.`)}
+          </li>
+          <li>
+{L(`<strong>O app para Windows.</strong> O aplicativo guarda no seu computador o nick, as salas recentes, o tamanho da janela e a sessão, do mesmo jeito que o site guarda no navegador. Ele não tem telemetria nem coleta uso: só fala com os mesmos serviços do site e consulta o GitHub para saber se há atualização. O login com Discord abre no seu navegador padrão e volta para o app; sua senha do Discord nunca passa pelo Screen. Fechar a janela esconde o app na bandeja do Windows; sair de verdade é pelo ícone perto do relógio.`, `The Windows app. The app keeps your nick, recent rooms, window size and session on your computer, the same way the site keeps them in the browser. It has no telemetry and collects no usage data: it only talks to the same services as the site and checks GitHub for updates. Discord sign-in opens in your default browser and returns to the app; your Discord password never passes through Screen. Closing the window hides the app in the Windows tray; quitting for real is through the icon near the clock.`)}
           </li>
         </ol>
       </section>
@@ -122,6 +125,9 @@ function Terms() {
           </li>
           <li>
 {L(`<strong>Sem garantia.</strong> O serviço é oferecido como está, sem promessa de disponibilidade, qualidade ou continuidade. Ele pode mudar, pausar ou encerrar a qualquer momento.`, `No warranty. The service is offered as is, with no promise of availability, quality or continuity. It may change, pause or end at any time.`)}
+          </li>
+          <li>
+{L(`<strong>O app para Windows.</strong> O instalador oficial é o do botão "Baixar o app" e das releases no GitHub do projeto. O Windows pode avisar que o editor é desconhecido, porque o instalador não tem assinatura comercial; baixe só do endereço oficial. O app se atualiza sozinho a partir das releases oficiais, conferindo a assinatura de cada atualização antes de instalar.`, `The Windows app. The official installer is the one from the Get the app button and from the project releases on GitHub. Windows may warn that the publisher is unknown, because the installer has no commercial signature; download only from the official address. The app updates itself from the official releases, verifying each update signature before installing.`)}
           </li>
           <li>
 {L(`<strong>Código aberto.</strong> O código do Screen é distribuído sob a licença MIT, no repositório público do projeto. Quem hospedar a própria cópia responde pela própria operação.`, `Open source. Screen's code is distributed under the MIT license, in the project's public repository. Whoever hosts their own copy is responsible for their own operation.`)}

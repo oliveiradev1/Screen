@@ -67,7 +67,20 @@ export function About({ onBack }: Props) {
 {L(`O vídeo e o áudio vão de navegador para navegador, sem passar por um servidor de mídia. Um serviço de sinalização só apresenta os dois lados um ao outro. Quando a rede de um dos dois bloqueia a ligação direta, o que é comum em internet residencial com CGNAT, a transmissão passa por um relay: continua sendo só entre vocês, só muda o caminho.`, `Video and audio go browser to browser, without a media server. A signaling service only introduces both sides. When a network blocks the direct connection, common with CGNAT home internet, the stream goes through a relay: still only between you, just a different path.`)}
         </p>
         <p>
-{L(`Transmitir pede Chrome ou Edge no computador. Para assistir, o celular também funciona. Use uma aba por pessoa: abrir a mesma sala em duas abas conta como duas presenças e enche a sala.`, `Streaming needs Chrome or Edge on a computer. Watching works on a phone too. Use one tab per person: opening the same room in two tabs counts as two presences.`)}
+{L(`Transmitir pede Chrome ou Edge no computador, ou o app do Screen para Windows. Para assistir, o celular também funciona pelo site. Use uma aba por pessoa: abrir a mesma sala em duas abas conta como duas presenças e enche a sala.`, `Streaming needs Chrome or Edge on a computer, or the Screen app for Windows. Watching works on a phone too, through the site. Use one tab per person: opening the same room in two tabs counts as two presences.`)}
+        </p>
+      </section>
+
+      <section className="about-block">
+        <div className="section-label">
+          <span className="num">05/</span>
+          <span className="hud">{L('O app para Windows', 'The Windows app')}</span>
+        </div>
+        <p>
+{L(`O botão "Baixar o app" baixa o instalador do Screen para Windows, direto da versão mais recente no GitHub. É um aplicativo de verdade, leve, sem a barra de compartilhamento do navegador: a tela abre direto na criação da sala, o login com Discord abre no seu navegador padrão e volta sozinho, e fechar a janela só esconde o app na bandeja, perto do relógio, para a sala não cair num clique errado. Ele se atualiza sozinho quando sai versão nova.`, `The Get the app button downloads the Screen installer for Windows, straight from the latest release on GitHub. It is a real, lightweight app, without the browser sharing bar: it opens straight into room creation, Discord sign-in opens in your default browser and comes back on its own, and closing the window only hides it in the tray, near the clock, so the room does not drop on a misclick. It updates itself when a new version ships.`)}
+        </p>
+        <p>
+{L(`O app é só para Windows. No celular, no Mac e no Linux, o Screen continua funcionando pelo site, sem instalar nada: assistir funciona em qualquer aparelho e transmitir pede Chrome ou Edge no computador. As salas são as mesmas dos dois lados: quem está no app e quem está no site entram pelo mesmo link.`, `The app is Windows only. On phones, Mac and Linux, Screen keeps working through the site, with nothing to install: watching works anywhere and streaming needs Chrome or Edge on a computer. Rooms are the same on both sides: app and site join through the same link.`)}
         </p>
       </section>
 

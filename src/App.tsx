@@ -101,17 +101,9 @@ function BrandMark() {
   )
 }
 
-interface InstallPromptEvent extends Event {
-  prompt: () => Promise<void>
-  userChoice: Promise<{ outcome: string }>
-}
-
 export default function App() {
-  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
-  const [installed, setInstalled] = useState(
-    () => isDesktopApp || window.matchMedia('(display-mode: standalone)').matches,
-  )
   const [installHint, setInstallHint] = useState(false)
+  const isWindows = /windows/i.test(navigator.userAgent)
   const [updateVersion, setUpdateVersion] = useState<string | null>(null)
   const [updating, setUpdating] = useState(false)
   const [lang, setLang] = useState<Lang>(initialLang)
@@ -135,28 +127,13 @@ export default function App() {
     void checkForUpdate().then(setUpdateVersion)
   }, [])
 
-  useEffect(() => {
-    function onPrompt(event: Event) {
-      event.preventDefault()
-      setInstallPrompt(event as InstallPromptEvent)
-    }
-    function onInstalled() {
-      setInstalled(true)
-      setInstallPrompt(null)
-    }
-    window.addEventListener('beforeinstallprompt', onPrompt)
-    window.addEventListener('appinstalled', onInstalled)
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onPrompt)
-      window.removeEventListener('appinstalled', onInstalled)
-    }
-  }, [])
 
-  async function install() {
-    if (installPrompt) {
-      await installPrompt.prompt()
-      await installPrompt.userChoice
-      setInstallPrompt(null)
+  function install() {
+    /* O app e um instalador de verdade, so para Windows, baixado
+       direto da release mais recente no GitHub. */
+    if (isWindows) {
+      window.location.href =
+        'https://github.com/oliveiradev1/Screen/releases/latest/download/Screen-Setup.exe'
     } else {
       setInstallHint(true)
     }
@@ -351,8 +328,8 @@ export default function App() {
                 : L(`Atualizar para ${updateVersion}`, `Update to ${updateVersion}`)}
             </button>
           )}
-          {!installed && (
-            <button type="button" className="install-btn" onClick={() => void install()}>
+          {(
+            <button type="button" className="install-btn" onClick={install}>
               <Download size={15} aria-hidden />
               {t(lang, 'install')}
             </button>
@@ -374,7 +351,7 @@ export default function App() {
         </div>
       </header>
       )}
-      {installHint && !installed && (
+      {installHint && (
         <div className="install-hint-banner" role="status">
           <p>{t(lang, 'installHint')}</p>
           <button

@@ -4,13 +4,13 @@ const dict = {
   pt: {
     install: 'Baixar o app',
     installHint:
-      'No menu do navegador: Instalar app. No iPhone: Compartilhar, Adicionar à Tela de Início.',
+      'O app é só para Windows. No celular e em outros sistemas, o Screen funciona direto pelo site.',
     news: 'Novidades',
   },
   en: {
     install: 'Get the app',
     installHint:
-      'In the browser menu: Install app. On iPhone: Share, Add to Home Screen.',
+      'The app is Windows only. On phones and other systems, Screen works right in the browser.',
     news: 'What is new',
   },
 } as const

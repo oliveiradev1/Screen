@@ -18,7 +18,7 @@ Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo ass
 - **QR code**: convite da sala gerado no navegador, sem mandar o link para servidor nenhum.
 - **Expulsar por votação**: acima de duas pessoas, a sala pode votar para remover alguém.
 - **Picture-in-picture** da tela transmitida e lista curta de quem entrou e saiu.
-- **App instalável**: o botão "Baixar o app" instala o Screen no PC ou no celular, sem loja de aplicativos.
+- **App para Windows**: o botão "Baixar o app" baixa o instalador direto da release mais recente. App nativo leve (Tauri/Rust), sem a barra de compartilhamento do navegador, com login Discord pelo navegador padrão, bandeja do Windows e atualização automática assinada. Só Windows: no celular e em outros sistemas, o Screen funciona pelo site.
 - **Português e inglês**: botão EN/PT no topo.
 
 ## Como funciona
