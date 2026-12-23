@@ -94,5 +94,55 @@ export async function windowAction(action: 'minimize' | 'toggleMaximize' | 'clos
   const win = getCurrentWindow()
   if (action === 'minimize') await win.minimize()
   else if (action === 'toggleMaximize') await win.toggleMaximize()
-  else await win.close()
+  else if (closeToTrayEnabled()) await win.close()
+  else {
+    const { exit } = await import('@tauri-apps/plugin-process')
+    await exit(0)
+  }
+}
+
+/* Configuracoes do app, guardadas no proprio computador. */
+export function closeToTrayEnabled(): boolean {
+  try {
+    return localStorage.getItem('screen:close-to-tray') !== '0'
+  } catch {
+    return true
+  }
+}
+
+export async function setCloseToTray(enabled: boolean): Promise<void> {
+  try {
+    localStorage.setItem('screen:close-to-tray', enabled ? '1' : '0')
+  } catch { /* sem armazenamento, vale so nesta sessao */ }
+  if (!isDesktopApp) return
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('set_close_to_tray', { enabled })
+  } catch { /* o botao X respeita a escolha mesmo sem o comando */ }
+}
+
+export async function syncDesktopSettings(): Promise<void> {
+  await setCloseToTray(closeToTrayEnabled())
+}
+
+export async function autostartEnabled(): Promise<boolean> {
+  if (!isDesktopApp) return false
+  try {
+    const { isEnabled } = await import('@tauri-apps/plugin-autostart')
+    return await isEnabled()
+  } catch {
+    return false
+  }
+}
+
+export async function setAutostart(enabled: boolean): Promise<boolean> {
+  if (!isDesktopApp) return false
+  try {
+    const { enable, disable } = await import('@tauri-apps/plugin-autostart')
+    if (enabled) await enable()
+    else await disable()
+    return true
+  } catch {
+    return false
+  }
 }

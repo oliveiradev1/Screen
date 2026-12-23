@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-set-close-to-tray"
+description = "Permite ligar e desligar o fechar para a bandeja"
+commands.allow = ["set_close_to_tray"]

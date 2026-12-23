@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, WindowEvent};
@@ -50,6 +51,13 @@ mod share_bar {
     }
 }
 
+pub struct CloseToTray(pub AtomicBool);
+
+#[tauri::command]
+fn set_close_to_tray(state: tauri::State<'_, CloseToTray>, enabled: bool) {
+    state.0.store(enabled, Ordering::Relaxed);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]
@@ -68,6 +76,12 @@ pub fn run() {
     }
 
     builder
+        .manage(CloseToTray(AtomicBool::new(true)))
+        .invoke_handler(tauri::generate_handler![set_close_to_tray])
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             /* Icone na bandeja (perto do relogio): fechar a janela so
@@ -114,8 +128,15 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                let app = window.app_handle();
+                let to_tray = app
+                    .try_state::<CloseToTray>()
+                    .map(|state| state.0.load(Ordering::Relaxed))
+                    .unwrap_or(true);
+                if to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
         })
         .plugin(tauri_plugin_opener::init())

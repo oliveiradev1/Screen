@@ -1801,3 +1801,60 @@ button.person:hover {
 .desktop-app .stats dd { font-size: 13px; }
 .desktop-app .rail-foot { padding: 10px 14px; }
 .desktop-app .notice { padding: 10px 16px; font-size: 13px; }
+
+/* Configuracoes do app em pop-up, estilo Discord */
+.settings-overlay {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(0, 0, 0, 0.62);
+  display: grid; place-items: center; padding: 22px;
+}
+.settings-box {
+  width: min(760px, 100%); max-height: calc(100vh - 80px);
+  display: grid; grid-template-columns: 200px 1fr;
+  background: #141315; border: 1px solid var(--line); border-radius: 14px;
+  overflow: hidden; animation: rise-in 0.25s both;
+}
+.settings-side {
+  background: #100f11; padding: 20px 12px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.settings-side .hud { padding: 0 10px 10px; }
+.settings-side button {
+  display: flex; align-items: center; gap: 9px;
+  background: none; border: 0; border-radius: 8px;
+  color: var(--muted); padding: 9px 10px; font: inherit; font-size: 14px;
+  cursor: pointer; text-align: left;
+}
+.settings-side button:hover { background: var(--panel); color: var(--ink); }
+.settings-side button.on { background: #26242a; color: var(--ink); font-weight: 650; }
+.settings-main { position: relative; padding: 26px 30px 30px; overflow-y: auto; }
+.settings-main h2 { margin: 0 0 18px; font-size: 21px; }
+.settings-close {
+  position: absolute; top: 14px; right: 14px;
+  width: 32px; height: 32px; display: grid; place-items: center;
+  background: none; border: 0; border-radius: 8px; color: var(--muted); cursor: pointer;
+}
+.settings-close:hover { background: var(--panel); color: var(--ink); }
+.settings-row {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 24px;
+  padding: 16px 0; border-bottom: 1px solid var(--line);
+}
+.settings-row strong { font-size: 14.5px; }
+.settings-row p, .settings-text { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin: 5px 0 0; }
+.settings-text { margin: 0 0 16px; max-width: 52ch; }
+.settings-toggle {
+  flex: none; width: 44px; height: 24px; border-radius: 999px;
+  border: 0; background: #3a3a40; cursor: pointer; padding: 3px;
+  transition: background 0.18s;
+}
+.settings-toggle span {
+  display: block; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; transition: transform 0.18s;
+}
+.settings-toggle.on { background: #5865f2; }
+.settings-toggle.on span { transform: translateX(20px); }
+.settings-coffee { margin-bottom: 20px; }
+@media (max-width: 620px) {
+  .settings-box { grid-template-columns: 1fr; }
+  .settings-side { flex-direction: row; align-items: center; }
+}

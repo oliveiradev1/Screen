@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { About } from './components/About'
 import { Legal } from './components/Legal'
 import { Status } from './components/Status'
-import { Bell, ChevronLeft, ChevronRight, Download, Minus, Square, X } from 'lucide-react'
+import { Settings } from './components/Settings'
+import { Bell, ChevronLeft, ChevronRight, Download, Minus, Settings as SettingsIcon, Square, X } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
-import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks, windowAction } from './lib/desktop'
+import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks, syncDesktopSettings, windowAction } from './lib/desktop'
 import { Home, rememberRoom } from './components/Home'
 import { Room } from './components/Room'
 import {
@@ -106,6 +107,7 @@ export default function App() {
   const [installHint, setInstallHint] = useState(false)
   const isWindows = /windows/i.test(navigator.userAgent)
   const [updateVersion, setUpdateVersion] = useState<string | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [lang, setLang] = useState<Lang>(initialLang)
   useEffect(() => {
@@ -124,6 +126,7 @@ export default function App() {
   }
 
   useEffect(() => interceptExternalLinks(), [])
+  useEffect(() => { void syncDesktopSettings() }, [])
   useEffect(() => {
     void checkForUpdate().then(setUpdateVersion)
   }, [])
@@ -307,6 +310,15 @@ export default function App() {
           <button type="button" className="titlebar-lang" onClick={toggleLang} aria-label="Language">
             {lang === 'pt' ? 'EN' : 'PT'}
           </button>
+          <button
+            type="button"
+            className="titlebar-bell"
+            onClick={() => setSettingsOpen(true)}
+            aria-label={L('Configurações', 'Settings')}
+            title={L('Configurações', 'Settings')}
+          >
+            <SettingsIcon size={15} aria-hidden />
+          </button>
           <a
             className="titlebar-bell"
             href="https://github.com/oliveiradev1/Screen/releases/latest"
@@ -392,6 +404,7 @@ export default function App() {
         </div>
       )}
 
+      {settingsOpen && isDesktopApp && <Settings onClose={() => setSettingsOpen(false)} />}
       {session ? (
         <Room
           key={session.code}
