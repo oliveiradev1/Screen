@@ -110,7 +110,7 @@ export default function App() {
   const [updateVersion, setUpdateVersion] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [welcome, setWelcome] = useState(
-    () => isDesktopApp && !localStorage.getItem('screen:welcomed'),
+    () => isDesktopApp && !localStorage.getItem('screen:welcomed-v2'),
   )
   useEffect(() => {
     function replay() {
@@ -417,7 +417,7 @@ export default function App() {
       {welcome && (
         <Welcome
           onDone={() => {
-            localStorage.setItem('screen:welcomed', '1')
+            localStorage.setItem('screen:welcomed-v2', '1')
             setWelcome(false)
           }}
         />
