@@ -20,6 +20,8 @@ jobs:
     env:
       VITE_SUPABASE_URL: https://pxqrrewhcszhvorecxpf.supabase.co
       VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_oTWhhSneBoA6eycvaZWg2w_SNUdtFY7
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,8 +35,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx tauri build --bundles nsis
+      - name: Nome do instalador
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe |
+            Where-Object { $_.Name -notlike '*.sig' } |
+            ForEach-Object { Rename-Item $_.FullName "Screen-Setup-$version.exe" }
       - uses: actions/upload-artifact@v4
         with:
           name: Screen-Windows
-          path: src-tauri/target/release/bundle/nsis/*.exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
           if-no-files-found: error
