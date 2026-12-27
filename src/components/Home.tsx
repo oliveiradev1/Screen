@@ -318,14 +318,12 @@ export function Home({ lang, initialCode, initialError, discordProfile, onEnter 
               {discordProfile ? (
                 <div className="discord-connected">
                   {discordProfile.avatarUrl && (
-                    <img
-                      className="avatar"
-                      src={discordProfile.avatarUrl}
-                      alt=""
-                      width={1624}
-            height={969}
-                      referrerPolicy="no-referrer"
-                    />
+                    <span className="avatar-wrap">
+                      <img className="avatar" src={discordProfile.avatarUrl} alt="" referrerPolicy="no-referrer" />
+                      {discordProfile.decorationUrl && (
+                        <img className="avatar-decoration" src={discordProfile.decorationUrl} alt="" aria-hidden referrerPolicy="no-referrer" />
+                      )}
+                    </span>
                   )}
                   <div className="discord-who">
                     <strong>{discordProfile.displayName}</strong>

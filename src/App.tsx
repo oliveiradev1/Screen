@@ -3,7 +3,6 @@ import { About } from './components/About'
 import { Legal } from './components/Legal'
 import { Status } from './components/Status'
 import { Settings } from './components/Settings'
-import { Welcome } from './components/Welcome'
 import { Bell, ChevronLeft, ChevronRight, Download, Minus, Settings as SettingsIcon, Square, X } from 'lucide-react'
 import { initialLang, L, t, type Lang } from './lib/i18n'
 import { checkForUpdate, installUpdate, interceptExternalLinks, isDesktopApp, listenDeepLinks, syncDesktopSettings, windowAction } from './lib/desktop'
@@ -13,6 +12,7 @@ import {
   fetchDiscordProfile,
   isDiscordUser,
   mergeProfiles,
+  sanitizeDiscordProfile,
   profileFromUser,
   stripDiscordTokensFromStorage,
   type DiscordProfile,
@@ -109,17 +109,6 @@ export default function App() {
   const isWindows = /windows/i.test(navigator.userAgent)
   const [updateVersion, setUpdateVersion] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [welcome, setWelcome] = useState(
-    () => isDesktopApp && !localStorage.getItem('screen:welcomed-v3'),
-  )
-  useEffect(() => {
-    function replay() {
-      setSettingsOpen(false)
-      setWelcome(true)
-    }
-    window.addEventListener('screen:replay-welcome', replay)
-    return () => window.removeEventListener('screen:replay-welcome', replay)
-  }, [])
   const [updating, setUpdating] = useState(false)
   const [lang, setLang] = useState<Lang>(initialLang)
   useEffect(() => {
@@ -204,10 +193,20 @@ export default function App() {
       const user = authSession?.user
       if (!user || !isDiscordUser(user)) {
         profileForUser.current = null
+        try { localStorage.removeItem('screen:discord-profile') } catch { /* ok */ }
         if (!cancelled) setDiscordProfile(null)
         return
       }
-      const base = profileFromUser(user)
+      /* banner, decoracao e barrinha vem da API do Discord no login;
+         o token nao fica salvo, entao sem cache o perfil restaurado
+         voltava so com o avatar. Guardamos so os campos publicos. */
+      let cached: DiscordProfile | null = null
+      try {
+        const raw = localStorage.getItem('screen:discord-profile')
+        const parsed = raw ? JSON.parse(raw) : null
+        if (parsed?.userId === user.id) cached = sanitizeDiscordProfile(parsed.profile)
+      } catch { /* cache ilegivel: segue com o basico */ }
+      const base = mergeProfiles(profileFromUser(user), cached)
       if (!cancelled) {
         /* getSession e o evento inicial podem chegar em qualquer ordem;
            nunca sobrescreve banner já buscado com o perfil básico */
@@ -228,6 +227,14 @@ export default function App() {
           /* falha transitória não marca como buscado: próximo evento
              de sessão tenta de novo em vez de ficar incompleto */
           profileForUser.current = null
+        }
+        if (fresh && profileForUser.current === user.id) {
+          try {
+            localStorage.setItem(
+              'screen:discord-profile',
+              JSON.stringify({ userId: user.id, profile: mergeProfiles(base, fresh) }),
+            )
+          } catch { /* sem espaco: perfil segue em memoria */ }
         }
         if (!cancelled && fresh && profileForUser.current === user.id) {
           setDiscordProfile((current) => mergeProfiles(current ?? base, fresh))
@@ -414,14 +421,6 @@ export default function App() {
       )}
 
       {settingsOpen && isDesktopApp && <Settings onClose={() => setSettingsOpen(false)} />}
-      {welcome && (
-        <Welcome
-          onDone={() => {
-            localStorage.setItem('screen:welcomed-v3', '1')
-            setWelcome(false)
-          }}
-        />
-      )}
       {session ? (
         <Room
           key={session.code}

@@ -18,7 +18,7 @@ Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo ass
 - **QR code**: convite da sala gerado no navegador, sem mandar o link para servidor nenhum.
 - **Expulsar por votação**: acima de duas pessoas, a sala pode votar para remover alguém.
 - **Picture-in-picture** da tela transmitida e lista curta de quem entrou e saiu.
-- **App para Windows**: o botão "Baixar o app" baixa o instalador direto da release mais recente. App nativo leve (Tauri/Rust), sem a barra de compartilhamento do navegador, com home simples, salas recentes, login Discord pelo navegador padrão, barra de título própria, janela que lembra tamanho e posição, bandeja do Windows, configurações (fechar para a bandeja, iniciar com o Windows, idioma e atualizações), animação de boas-vindas e atualização automática assinada. As salas são as mesmas do site: quem está no app e quem está no navegador entram juntos. Só Windows: no celular e em outros sistemas, o Screen funciona pelo site.
+- **App para Windows**: o botão "Baixar o app" baixa o instalador direto da release mais recente. App nativo leve (Tauri/Rust), sem a barra de compartilhamento do navegador, com home simples, salas recentes, login Discord pelo navegador padrão, barra de título própria, janela que lembra tamanho e posição, bandeja do Windows, configurações (fechar para a bandeja, iniciar com o Windows, idioma e atualizações), e atualização automática assinada. As salas são as mesmas do site: quem está no app e quem está no navegador entram juntos. Só Windows: no celular e em outros sistemas, o Screen funciona pelo site.
 - **Português e inglês**: botão EN/PT no topo.
 
 ## Como funciona
@@ -152,7 +152,7 @@ npm run lint    # oxlint
 npm test        # validação de sinalização, estabilidade e assinatura
 ```
 
-Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociação WebRTC (negociação perfeita, com troca de transmissor sem derrubar a conexão); `src/lib/` tem validação de sinalização (`signal.ts`), identidade assinada (`identity.ts`), estabilidade (`stability.ts`) e perfil do Discord (`discord.ts`); `src/components/` tem a página inicial, a sala, a página "Como funciona" (`/sobre`), a página de status (`/status`), as configurações e a animação de boas-vindas do app; `src/lib/desktop.ts` concentra o que é só do app e `src-tauri/` é o app para Windows (Tauri/Rust), compilado pelo GitHub Actions; `api/turn.js` gera as credenciais do relay; `supabase/setup.sql` é todo o backend, incluindo as migrations incrementais em `supabase/` para quem já tinha uma instalação anterior.
+Estrutura: `src/hooks/useScreenRoom.ts` concentra sala, presença e a negociação WebRTC (negociação perfeita, com troca de transmissor sem derrubar a conexão); `src/lib/` tem validação de sinalização (`signal.ts`), identidade assinada (`identity.ts`), estabilidade (`stability.ts`) e perfil do Discord (`discord.ts`); `src/components/` tem a página inicial, a sala, a página "Como funciona" (`/sobre`), a página de status (`/status`), as configurações do app; `src/lib/desktop.ts` concentra o que é só do app e `src-tauri/` é o app para Windows (Tauri/Rust), compilado pelo GitHub Actions; `api/turn.js` gera as credenciais do relay; `supabase/setup.sql` é todo o backend, incluindo as migrations incrementais em `supabase/` para quem já tinha uma instalação anterior.
 
 ## Segurança
 
