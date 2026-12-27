@@ -637,14 +637,12 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                     <video className="person-nameplate" src={discordProfile.nameplateUrl} autoPlay muted loop playsInline aria-hidden />
                   )}
                   {discordProfile?.avatarUrl ? (
-                    <img
-                      className="avatar"
-                      src={discordProfile.avatarUrl}
-                      alt=""
-                      width={28}
-                      height={28}
-                      referrerPolicy="no-referrer"
-                    />
+                    <span className="avatar-wrap">
+                      <img className="avatar" src={discordProfile.avatarUrl} alt="" width={28} height={28} referrerPolicy="no-referrer" />
+                      {discordProfile.decorationUrl && (
+                        <img className="avatar-decoration" src={discordProfile.decorationUrl} alt="" aria-hidden referrerPolicy="no-referrer" />
+                      )}
+                    </span>
                   ) : (
                     <span className={`dot${room.localLive ? ' live' : ' on'}`} />
                   )}
@@ -666,14 +664,12 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
                       <video className="person-nameplate" src={p.profile.nameplateUrl} autoPlay muted loop playsInline aria-hidden />
                     )}
                     {p.profile?.avatarUrl ? (
-                      <img
-                        className="avatar"
-                        src={p.profile.avatarUrl}
-                        alt=""
-                        width={28}
-                        height={28}
-                        referrerPolicy="no-referrer"
-                      />
+                      <span className="avatar-wrap">
+                        <img className="avatar" src={p.profile.avatarUrl} alt="" width={28} height={28} referrerPolicy="no-referrer" />
+                        {p.profile.decorationUrl && (
+                          <img className="avatar-decoration" src={p.profile.decorationUrl} alt="" aria-hidden referrerPolicy="no-referrer" />
+                        )}
+                      </span>
                     ) : (
                       <span className={`dot${p.live ? ' live' : ' on'}`} />
                     )}
