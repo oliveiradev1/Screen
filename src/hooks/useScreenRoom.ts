@@ -38,6 +38,7 @@ export interface PeerInfo {
   id: string
   nick: string
   live: boolean
+  gameMode: boolean
   hasAudio: boolean
   /* perfil do Discord só na presença efêmera; null = entrou só com nick */
   profile: DiscordProfile | null
@@ -175,6 +176,7 @@ export function useScreenRoom(
       peersRef.current.set(info.id, {
         nick: L('Alguém', 'Someone'),
         live: false,
+        gameMode: false,
         hasAudio: false,
         profile: null,
         ...current,
@@ -421,6 +423,7 @@ current.controllerId !== myId.current
       from: myId.current,
       nick,
       live: localLiveRef.current,
+      gameMode: gameModeRef.current,
       hasAudio: Boolean(stream?.getAudioTracks().length),
       profile: profileRef.current,
     })
@@ -431,6 +434,7 @@ current.controllerId !== myId.current
       peerId: myId.current,
       nick,
       live: localLiveRef.current,
+      gameMode: gameModeRef.current,
       profile: profileRef.current,
     })
   }, [nick])
@@ -501,8 +505,10 @@ current.controllerId !== myId.current
       const track = localStreamRef.current?.getVideoTracks()[0]
       if (track) track.contentHint = on ? 'motion' : 'detail'
       void applySenderParams()
+      sendStreamState()
+      trackPresence()
     },
-    [applySenderParams],
+    [applySenderParams, sendStreamState, trackPresence],
   )
 
   const preferCodecs = useCallback((pc: RTCPeerConnection) => {
@@ -839,6 +845,7 @@ current.controllerId !== myId.current
           id: signal.from,
           nick: String(signal.nick ?? L('Alguém', 'Someone')).slice(0, 24),
           live: Boolean(signal.live),
+          gameMode: Boolean(signal.gameMode),
           profile: sanitizeDiscordProfile(signal.profile),
         })
         sendStreamState()
@@ -936,6 +943,7 @@ current.controllerId !== myId.current
           id: signal.from,
           nick: String(signal.nick ?? L('Alguém', 'Someone')).slice(0, 24),
           live: Boolean(signal.live),
+          gameMode: Boolean(signal.gameMode),
           hasAudio: Boolean(signal.hasAudio),
           profile: sanitizeDiscordProfile(signal.profile),
         })
@@ -1209,6 +1217,7 @@ current.controllerId !== myId.current
           from: myId.current,
           nick,
           live: localLiveRef.current,
+          gameMode: gameModeRef.current,
           profile: profileRef.current,
         })
       }
@@ -1499,6 +1508,7 @@ current.controllerId !== myId.current
           peerId: string
           nick: string
           live: boolean
+          gameMode?: boolean
           profile?: DiscordProfile | null
         }>()
         const uuidRe =
@@ -1520,6 +1530,7 @@ current.controllerId !== myId.current
             id: other.peerId,
             nick: String(other.nick ?? L('Alguém', 'Someone')).slice(0, 24),
             live: Boolean(other.live),
+            gameMode: Boolean(other.gameMode),
             profile: sanitizeDiscordProfile(other.profile),
           })
           if (isNew) {
@@ -1534,6 +1545,7 @@ current.controllerId !== myId.current
               from: myId.current,
               nick,
               live: localLiveRef.current,
+              gameMode: gameModeRef.current,
               profile: profileRef.current,
             })
             if (localLiveRef.current) void attachLocalTracks(other.peerId)
@@ -1574,6 +1586,7 @@ current.controllerId !== myId.current
               from: myId.current,
               nick,
               live: localLiveRef.current,
+              gameMode: gameModeRef.current,
               profile: profileRef.current,
             })
             sendStreamState()
@@ -1689,6 +1702,7 @@ current.controllerId !== myId.current
                 from: myId.current,
                 nick,
                 live: localLiveRef.current,
+                gameMode: gameModeRef.current,
                 profile: profileRef.current,
               })
               sendStreamState()

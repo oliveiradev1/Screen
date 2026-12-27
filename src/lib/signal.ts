@@ -5,12 +5,13 @@
    que não passa é descartado em silêncio. */
 
 export type Signal = ({ sig?: string; ts?: number; nonce?: string } & (
-  | { type: 'hello'; from: string; nick: string; live: boolean; profile: unknown }
+  | { type: 'hello'; from: string; nick: string; live: boolean; gameMode: boolean; profile: unknown }
   | {
       type: 'stream-state'
       from: string
       nick: string
       live: boolean
+      gameMode: boolean
       hasAudio: boolean
       profile: unknown
     }
@@ -96,6 +97,7 @@ export function validateSignal(raw: unknown): Signal | null {
         from,
         nick: nick(raw.nick),
         live: raw.live === true,
+        gameMode: raw.gameMode === true,
         profile: raw.profile ?? null,
         sig,
         ts,
@@ -107,6 +109,7 @@ export function validateSignal(raw: unknown): Signal | null {
         from,
         nick: nick(raw.nick),
         live: raw.live === true,
+        gameMode: raw.gameMode === true,
         hasAudio: raw.hasAudio === true,
         profile: raw.profile ?? null,
         sig,
