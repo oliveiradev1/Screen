@@ -309,6 +309,18 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
     room.stats.width && room.stats.height
       ? `${room.stats.width}×${room.stats.height}`
       : '—'
+  /* modo de quem esta telando na tela principal: ela, ou a gente */
+  const watchedGameMode = showingRemote
+    ? spotlight?.gameMode
+    : room.localLive
+      ? room.gameMode
+      : undefined
+  const watchedMode =
+    watchedGameMode === undefined
+      ? '—'
+      : watchedGameMode
+        ? L('Jogo', 'Game')
+        : L('Texto', 'Text')
 
   return (
     <main className="room">
@@ -895,6 +907,10 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
               <div>
                 <dt className="hud">{L('Latência', 'Latency')}</dt>
                 <dd>{room.stats.rttMs !== null ? `${room.stats.rttMs} ms` : '—'}</dd>
+              </div>
+              <div>
+                <dt className="hud">{L('Modo', 'Mode')}</dt>
+                <dd>{watchedMode}</dd>
               </div>
             </dl>
           </section>
