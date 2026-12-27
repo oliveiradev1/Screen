@@ -141,6 +141,7 @@ export function useScreenRoom(
   const presenceGraceRef = useRef(new PresenceGrace())
   const frozenRef = useRef(new FrozenDetector())
   const bitrateFactorRef = useRef(1)
+  const lossPrevRef = useRef<{ lost: number; packets: number } | null>(null)
   const identityRef = useRef<PeerIdentity | null>(null)
   const peerKeysRef = useRef(new Map<string, JsonWebKey>())
   const keysEnforcedRef = useRef(false)
@@ -475,18 +476,13 @@ current.controllerId !== myId.current
           if (sender.track.kind === 'video') {
             params.encodings[0].maxBitrate = perViewer
             params.encodings[0].maxFramerate = 60
-            /* qualidade automática: rede ruim reduz taxa e resolução
-               em degraus; rede limpa devolve aos poucos */
-            params.encodings[0].scaleResolutionDownBy =
-              bitrateFactorRef.current < 0.5
-                ? 2
-                : bitrateFactorRef.current < 0.8
-                  ? 1.5
-                  : 1
-            params.degradationPreference =
-              gameModeRef.current || bitrateFactorRef.current < 0.8
-                ? 'maintain-framerate'
-                : 'maintain-resolution'
+            /* nunca reduzimos a resolução por conta própria: somado à
+               adaptação do navegador, isso derrubava 1080p para 480p
+               e ficava preso lá. Rede ruim mexe só no teto de taxa. */
+            params.encodings[0].scaleResolutionDownBy = 1
+            params.degradationPreference = gameModeRef.current
+              ? 'balanced'
+              : 'maintain-resolution'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }
@@ -1282,18 +1278,27 @@ current.controllerId !== myId.current
         } else if (!livePeer) {
           frozenRef.current.observe(null, null, false)
         }
-        /* qualidade adaptativa: perda alta reduz a taxa enviada em
-           degraus; rede limpa devolve o teto aos poucos */
-        if (packetsLost !== null && packets) {
-          const lossRatio = packetsLost / packets
-          if (lossRatio > 0.08 && bitrateFactorRef.current > 0.35) {
-            bitrateFactorRef.current = Math.max(0.35, bitrateFactorRef.current * 0.7)
-            screenLog('bitrate-down', { factor: bitrateFactorRef.current, relay })
-            void applySenderParams()
-          } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
-            bitrateFactorRef.current = Math.min(1, bitrateFactorRef.current * 1.25)
-            void applySenderParams()
+        /* qualidade adaptativa: perda recente (delta entre leituras,
+           não o acumulado desde o início, que prendia o fator embaixo
+           para sempre) reduz o teto de taxa; rede limpa devolve rápido.
+           Só vale para o que a gente envia, não para o que recebe. */
+        if (!livePeer && packetsLost !== null && packets) {
+          const prev = lossPrevRef.current
+          lossPrevRef.current = { lost: packetsLost, packets }
+          if (prev && packets > prev.packets) {
+            const lossRatio =
+              (packetsLost - prev.lost) / (packets - prev.packets)
+            if (lossRatio > 0.08 && bitrateFactorRef.current > 0.5) {
+              bitrateFactorRef.current = Math.max(0.5, bitrateFactorRef.current * 0.8)
+              screenLog('bitrate-down', { factor: bitrateFactorRef.current, relay })
+              void applySenderParams()
+            } else if (lossRatio < 0.02 && bitrateFactorRef.current < 1) {
+              bitrateFactorRef.current = Math.min(1, bitrateFactorRef.current * 1.5)
+              void applySenderParams()
+            }
           }
+        } else {
+          lossPrevRef.current = null
         }
       } catch {
         /* estatísticas são só exibição */
