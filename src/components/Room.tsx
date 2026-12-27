@@ -321,6 +321,24 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
       : watchedGameMode
         ? L('Jogo', 'Game')
         : L('Texto', 'Text')
+  /* motivo da limitacao de quem tela: cpu sempre aparece; rede so
+     quando a resolucao realmente caiu, porque o navegador marca
+     rede quase o tempo todo mesmo com a transmissao saudavel */
+  const watchedLimitation = showingRemote
+    ? spotlight?.limitation
+    : room.localLive
+      ? room.stats.limitation
+      : undefined
+  const limitationLabel =
+    watchedLimitation === undefined
+      ? '—'
+      : watchedLimitation === 'cpu'
+        ? L('PC de quem tela', "Streamer's PC")
+        : watchedLimitation === 'bandwidth' &&
+            room.stats.width !== null &&
+            room.stats.width < 1280
+          ? L('Rede', 'Network')
+          : L('Nenhum', 'None')
 
   return (
     <main className="room">
@@ -911,6 +929,10 @@ export function Room({ code, nick, mode, discordProfile, onLeave }: Props) {
               <div>
                 <dt className="hud">{L('Modo', 'Mode')}</dt>
                 <dd>{watchedMode}</dd>
+              </div>
+              <div>
+                <dt className="hud">{L('Limite', 'Limit')}</dt>
+                <dd>{limitationLabel}</dd>
               </div>
             </dl>
           </section>
