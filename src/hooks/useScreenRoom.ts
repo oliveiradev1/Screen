@@ -39,6 +39,7 @@ export interface PeerInfo {
   nick: string
   live: boolean
   gameMode: boolean
+  limitation: string
   hasAudio: boolean
   /* perfil do Discord só na presença efêmera; null = entrou só com nick */
   profile: DiscordProfile | null
@@ -62,6 +63,7 @@ export interface StreamStats {
   bitrate: number | null
   codec: string | null
   rttMs: number | null
+  limitation: string
 }
 
 
@@ -81,6 +83,7 @@ const EMPTY_STATS: StreamStats = {
   bitrate: null,
   codec: null,
   rttMs: null,
+  limitation: 'none',
 }
 
 export function useScreenRoom(
@@ -143,6 +146,7 @@ export function useScreenRoom(
   const frozenRef = useRef(new FrozenDetector())
   const bitrateFactorRef = useRef(1)
   const lossPrevRef = useRef<{ lost: number; packets: number } | null>(null)
+  const limitationRef = useRef('none')
   const identityRef = useRef<PeerIdentity | null>(null)
   const peerKeysRef = useRef(new Map<string, JsonWebKey>())
   const keysEnforcedRef = useRef(false)
@@ -177,6 +181,7 @@ export function useScreenRoom(
         nick: L('Alguém', 'Someone'),
         live: false,
         gameMode: false,
+        limitation: 'none',
         hasAudio: false,
         profile: null,
         ...current,
@@ -424,6 +429,7 @@ current.controllerId !== myId.current
       nick,
       live: localLiveRef.current,
       gameMode: gameModeRef.current,
+      limitation: limitationRef.current,
       hasAudio: Boolean(stream?.getAudioTracks().length),
       profile: profileRef.current,
     })
@@ -944,6 +950,7 @@ current.controllerId !== myId.current
           nick: String(signal.nick ?? L('Alguém', 'Someone')).slice(0, 24),
           live: Boolean(signal.live),
           gameMode: Boolean(signal.gameMode),
+          limitation: String(signal.limitation ?? 'none'),
           hasAudio: Boolean(signal.hasAudio),
           profile: sanitizeDiscordProfile(signal.profile),
         })
@@ -1221,6 +1228,33 @@ current.controllerId !== myId.current
           profile: profileRef.current,
         })
       }
+      /* motivo da limitacao do nosso envio (cpu/rede), anunciado pra
+         sala quando muda: e o que explica resolucao caindo */
+      if (localLiveRef.current) {
+        for (const c of connsRef.current.values()) {
+          try {
+            const own = await c.pc.getStats()
+            own.forEach((stat) => {
+              if (stat.type === 'outbound-rtp' && stat.kind === 'video') {
+                const reason = ['cpu', 'bandwidth'].includes(
+                  String(stat.qualityLimitationReason),
+                )
+                  ? String(stat.qualityLimitationReason)
+                  : 'none'
+                if (reason !== limitationRef.current) {
+                  limitationRef.current = reason
+                  sendStreamState()
+                }
+              }
+            })
+          } catch {
+            /* estatisticas sao so exibicao */
+          }
+          break
+        }
+      } else if (limitationRef.current !== 'none') {
+        limitationRef.current = 'none'
+      }
       const livePeer = [...peersRef.current.values()].find((p) => p.live)
       const conn = livePeer
         ? connsRef.current.get(livePeer.id)
@@ -1277,6 +1311,7 @@ current.controllerId !== myId.current
           }
         }
         if (bytes !== null) statsPrevRef.current = { bytes, at: now }
+        next.limitation = limitationRef.current
         setStats(next)
         /* congelamento: conectado mas sem quadros novos */
         if (livePeer && frozenRef.current.observe(frames, bytes, true)) {

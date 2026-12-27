@@ -12,6 +12,7 @@ export type Signal = ({ sig?: string; ts?: number; nonce?: string } & (
       nick: string
       live: boolean
       gameMode: boolean
+      limitation: string
       hasAudio: boolean
       profile: unknown
     }
@@ -110,6 +111,7 @@ export function validateSignal(raw: unknown): Signal | null {
         nick: nick(raw.nick),
         live: raw.live === true,
         gameMode: raw.gameMode === true,
+        limitation: ['cpu', 'bandwidth'].includes(String(raw.limitation)) ? String(raw.limitation) : 'none',
         hasAudio: raw.hasAudio === true,
         profile: raw.profile ?? null,
         sig,
