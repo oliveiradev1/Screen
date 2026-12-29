@@ -13,7 +13,7 @@ Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo ass
 ## A sala
 
 - **Palco com miniaturas**: tela transmitida e vídeo do YouTube coexistem; um fica grande, o outro em miniatura clicável no canto.
-- **Modo Jogo**: para gameplay, prioriza os quadros e usa H.264 com aceleração da placa de vídeo. O modo Texto prioriza a nitidez.
+- **Modo Jogo**: para gameplay, captura até 60 quadros por segundo mantendo a nitidez. O modo Texto captura até 30 e prioriza a nitidez.
 - **Modo teatro**: recolha o painel lateral para a transmissão ocupar a tela toda.
 - **QR code**: convite da sala gerado no navegador, sem mandar o link para servidor nenhum.
 - **Expulsar por votação**: acima de duas pessoas, a sala pode votar para remover alguém.
