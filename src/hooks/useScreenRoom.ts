@@ -510,7 +510,7 @@ current.controllerId !== myId.current
       gameModeRef.current = on
       setGameModeState(on)
       const track = localStreamRef.current?.getVideoTracks()[0]
-      if (track) track.contentHint = 'detail'
+      if (track) track.contentHint = on ? '' : 'detail'
       void applySenderParams()
       sendStreamState()
       trackPresence()
@@ -1131,7 +1131,7 @@ current.controllerId !== myId.current
 
     const videoTrack = stream.getVideoTracks()[0]
     if (videoTrack) {
-      videoTrack.contentHint = 'detail'
+      videoTrack.contentHint = gameModeRef.current ? '' : 'detail'
       videoTrack.onended = () => void stopShare()
     }
     const hasAudio = stream.getAudioTracks().length > 0
