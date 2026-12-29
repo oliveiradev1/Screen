@@ -1,46 +1,67 @@
+<div align="center">
+
+<img src="public/icon-512.png" alt="Ícone do Screen" width="128" />
+
 # Screen
 
-Transmissão privada de tela e áudio para até quatro pessoas, direto do navegador ou pelo app para Windows.
+**Abrir. Criar sala. Compartilhar o link. Transmitir.**
 
-Abrir. Criar sala. Compartilhar o link. Transmitir. Assistir.
+Transmissão privada de tela e áudio para até quatro pessoas, direto do navegador ou pelo aplicativo para Windows.
 
-Cadastro opcional (login com Discord, só para mostrar o perfil na sala), sem chat, sem microfone, sem câmera e sem mensalidade. A conversa por voz continua no Discord; o Screen faz uma coisa só, compartilhar a tela com a melhor qualidade que o equipamento e a conexão sustentarem.
+[![Site](https://img.shields.io/badge/site-usescreen.vercel.app-111111?style=flat-square)](https://usescreen.vercel.app)
+[![Versão](https://img.shields.io/github/v/release/oliveiradev1/Screen?style=flat-square&label=vers%C3%A3o&color=e63946)](https://github.com/oliveiradev1/Screen/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-aplicativo-0078D4?style=flat-square&logo=windows&logoColor=white)](https://github.com/oliveiradev1/Screen/releases/latest)
+[![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-e63946?style=flat-square)](LICENSE)
 
-## Streaming
+[Abrir o Screen](https://usescreen.vercel.app) ·
+[Baixar o aplicativo para Windows](https://github.com/oliveiradev1/Screen/releases/latest) ·
+[Ver as versões](https://github.com/oliveiradev1/Screen/releases)
 
-Na sala, a aba Streaming coloca um vídeo ou live do YouTube para todo mundo assistir junto, sincronizado. Só quem colocou o vídeo controla pausa, retomada e avanço. Vídeos com incorporação desativada não tocam no player. Qualquer pessoa pode adicionar vídeos à fila; quando um termina, o próximo entra sozinho. Para pular o vídeo atual, a sala vota: a maioria decide.
+</div>
 
-## A sala
+---
 
-- **Palco com miniaturas**: tela transmitida e vídeo do YouTube coexistem; um fica grande, o outro em miniatura clicável no canto.
-- **Modo Jogo**: para gameplay, captura até 60 quadros por segundo mantendo a nitidez. O modo Texto captura até 30 e prioriza a nitidez.
-- **Modo teatro**: recolha o painel lateral para a transmissão ocupar a tela toda.
-- **QR code**: convite da sala gerado no navegador, sem mandar o link para servidor nenhum.
-- **Expulsar por votação**: acima de duas pessoas, a sala pode votar para remover alguém.
-- **Picture-in-picture** da tela transmitida e lista curta de quem entrou e saiu.
-- **App para Windows**: o botão "Baixar o app" baixa o instalador direto da release mais recente. App nativo leve (Tauri/Rust), sem a barra de compartilhamento do navegador, com home simples, salas recentes, login Discord pelo navegador padrão, barra de título própria, janela que lembra tamanho e posição, bandeja do Windows, configurações (fechar para a bandeja, iniciar com o Windows, idioma e atualizações), e atualização automática assinada. As salas são as mesmas do site: quem está no app e quem está no navegador entram juntos. Só Windows: no celular e em outros sistemas, o Screen funciona pelo site.
-- **Português e inglês**: botão EN/PT no topo.
+## O que é o Screen
+
+Você quer mostrar sua tela para os amigos, mas não quer criar conta, instalar programa pesado nem entrar numa chamada cheia de coisa que ninguém pediu. No Screen, você cria uma sala, manda o link e transmite. Só isso.
+
+Sem cadastro obrigatório, sem chat, sem microfone e sem câmera. A conversa por voz continua no Discord, onde ela já estava. O Screen faz uma coisa só: compartilhar a tela com a melhor qualidade que o equipamento e a conexão sustentarem, para até quatro pessoas.
 
 ## Como funciona
 
-- O vídeo e o áudio trafegam **direto entre os navegadores** (WebRTC P2P, em malha: cada pessoa conecta com todas as outras). Nenhum servidor recebe, grava ou guarda a mídia.
-- O Supabase cuida apenas da **sinalização**: presença na sala e a troca de SDP/ICE para os navegadores se encontrarem.
-- Cada sala tem um código aleatório de 16 símbolos (cerca de 80 bits) e **limite rígido de 4 pessoas**, aplicado no banco de dados.
-- Quem sai da sala some dela em segundos; salas vazias são apagadas. Não há histórico.
-- **Login com Discord é opcional.** Quem entra só com nick usa o Screen igual. Quem conecta o Discord tem avatar, banner, nome de exibição, decoração do avatar e barrinha do nome mostrados na sala e ao clicar no nome na lista de pessoas, no site e no app. O perfil viaja só na presença efêmera da sala: não é gravado em tabela nenhuma e some quando a pessoa sai. O token do Discord nunca é enviado aos outros participantes.
+1. **Crie a sala.** Abra o site ou o aplicativo, escolha um nick e crie a sala. Se quiser, entre com o Discord para mostrar seu perfil.
+2. **Mande o link.** Quem tiver o link entra, pelo navegador ou pelo aplicativo. O QR code da sala também serve de convite.
+3. **Transmita.** Compartilhe a tela inteira, uma janela ou uma aba com áudio. No Modo Jogo, a captura vai até 60 quadros por segundo mantendo a nitidez. No modo Texto, até 30, priorizando a leitura.
+4. **Assista junto.** Na aba Streaming, um vídeo ou live do YouTube toca sincronizado para todo mundo, com fila aberta e votação para pular.
 
-## Qualidade
+## O que tem no Screen
 
-| Opção | Resolução máxima | Taxa máxima |
-| --- | --- | --- |
-| 720p | 1280×720 | 4 Mb/s |
-| 1080p (padrão) | 1920×1080 | 8 Mb/s |
-| 1440p | 2560×1440 | 14 Mb/s |
-| 2160p | 3840×2160 | 24 Mb/s |
+- Transmissão de tela e áudio em tempo real para até quatro pessoas
+- Modo Jogo até 60 quadros por segundo e modo Texto priorizando nitidez
+- Qualidade de 720p a 2160p, sem upscale artificial, com resolução, taxa, quadros, codec e latência medidos na sala
+- Streaming de YouTube sincronizado, com fila e votação para pular ou tirar o vídeo
+- Palco com miniaturas clicáveis, modo teatro e picture-in-picture
+- Aplicativo para Windows leve, sem a barra de compartilhamento do navegador, com atualização automática assinada
+- Login opcional com Discord, mostrando avatar, banner e decoração na sala
+- Expulsar por votação, QR code da sala e lista de quem entrou e saiu
+- Português e inglês
 
-A opção é um teto, não uma promessa: não há upscale artificial. Com mais gente assistindo, a taxa é dividida entre os espectadores para o upload de quem transmite não multiplicar; a resolução continua a escolhida. A resolução real, a taxa, os quadros, o codec e a latência aparecem na sala, medidos da conexão de verdade. Codecs preferidos, quando o navegador suporta: VP9, depois H.264, VP8 e AV1.
+## Privacidade
 
-Para o áudio ir junto, compartilhe uma **aba** marcando a opção de compartilhar o áudio dela, ou a **tela inteira** no Windows. Compartilhar uma janela isolada normalmente não captura som; nesse caso o Screen avisa que está transmitindo sem áudio.
+- O vídeo e o áudio trafegam direto entre os navegadores, criptografados. Nenhum servidor recebe, grava ou guarda a mídia
+- Sem histórico: quem sai da sala some dela, e sala vazia é apagada
+- O link é o convite, com código aleatório difícil de adivinhar e limite rígido de quatro pessoas
+- Perfil do Discord só aparece na sala e some quando a pessoa sai. O token nunca é enviado aos outros participantes
+
+## Baixar
+
+O Screen funciona direto no navegador, em [usescreen.vercel.app](https://usescreen.vercel.app), sem instalar nada. Para Windows, o aplicativo está nas [releases deste repositório](https://github.com/oliveiradev1/Screen/releases), com atualização automática assinada. No celular, o Screen funciona pelo site: assistir funciona, transmitir exige computador com Chrome ou Edge.
+
+## Para quem quer hospedar a própria versão
+
+O Screen é código aberto e dá para rodar a sua própria instalação com Supabase e Vercel gratuitos. O passo a passo completo está abaixo.
+
+---
 
 ## Configuração (uma vez só)
 
@@ -162,8 +183,16 @@ O modelo de segurança, o que cuidar na sua instalação e os limites conhecidos
 
 [MIT](LICENSE). Use, copie, modifique e publique a sua versão como quiser, mantendo o aviso de copyright.
 
+---
+
+<div align="center">
+
+**Abrir. Criar sala. Compartilhar o link. Transmitir.**
+
+</div>
+
 ## Apoie o projeto
 
-O Screen é gratuito e de código aberto. Se ele te ajudou, um café mantém o projeto vivo:
+O Screen é gratuito e de código aberto, feito por uma pessoa só. Se ele te ajudou a mostrar a tela para os amigos sem dor de cabeça, considere pagar um café para manter o projeto no ar.
 
-<a href="https://www.buymeacoffee.com/oliveiradev1" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-oliveiradev1-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/oliveiradev1)
