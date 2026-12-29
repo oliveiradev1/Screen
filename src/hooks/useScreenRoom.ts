@@ -490,9 +490,10 @@ current.controllerId !== myId.current
                adaptação do navegador, isso derrubava 1080p para 480p
                e ficava preso lá. Rede ruim mexe só no teto de taxa. */
             params.encodings[0].scaleResolutionDownBy = 1
-            params.degradationPreference = gameModeRef.current
-              ? 'balanced'
-              : 'maintain-resolution'
+            /* maintain-resolution nos dois modos: balanced no jogo
+               derrubava 1080p para 360p com a estimativa de rede
+               baixa, enquanto o caminho do texto ficava perfeito */
+            params.degradationPreference = 'maintain-resolution'
           } else {
             params.encodings[0].maxBitrate = 192_000
           }
@@ -509,7 +510,7 @@ current.controllerId !== myId.current
       gameModeRef.current = on
       setGameModeState(on)
       const track = localStreamRef.current?.getVideoTracks()[0]
-      if (track) track.contentHint = on ? 'motion' : 'detail'
+      if (track) track.contentHint = 'detail'
       void applySenderParams()
       sendStreamState()
       trackPresence()
@@ -523,10 +524,9 @@ current.controllerId !== myId.current
     if (!caps) return
     const rank = (mime: string) => {
       const m = mime.toLowerCase()
-      /* modo jogo: H.264 primeiro, porque a placa de vídeo codifica
-         e o processador fica livre para o jogo */
-      if (gameModeRef.current && m.includes('h264')) return 0
-      if (m.includes('vp9')) return gameModeRef.current ? 1 : 0
+      /* VP9 primeiro nos dois modos: e o caminho que sempre deu a
+         nitidez elogiada; H.264 no jogo colapsava a resolucao */
+      if (m.includes('vp9')) return 0
       if (m.includes('h264')) return 1
       if (m.includes('vp8')) return 2
       if (m.includes('av1')) return 3
@@ -1131,7 +1131,7 @@ current.controllerId !== myId.current
 
     const videoTrack = stream.getVideoTracks()[0]
     if (videoTrack) {
-      videoTrack.contentHint = gameModeRef.current ? 'motion' : 'detail'
+      videoTrack.contentHint = 'detail'
       videoTrack.onended = () => void stopShare()
     }
     const hasAudio = stream.getAudioTracks().length > 0
